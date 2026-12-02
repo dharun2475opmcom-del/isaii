@@ -1,0 +1,68 @@
+"""Default sample data used to seed the SQLite database on first run or reset.
+'other_hours' = non-reassignable commitments (meetings, support, ...) so that
+assigned = other_hours + hours of assigned tasks matches the brief:
+Arun 50h, Bala 30h, Kavi 20h, Divya 35h."""
+import copy
+
+SAMPLE_EMPLOYEES = [
+    {
+        "id": "e1",
+        "name": "Arun",
+        "email": "arun@workbalance.io",
+        "role": "Backend Engineer",
+        "department": "Engineering",
+        "experience": "Senior",
+        "skills": ["Python", "SQL"],
+        "capacity": 40,
+        "other_hours": 20,
+        "joined_at": "2026-01-10T09:00:00",
+    },
+    {
+        "id": "e2",
+        "name": "Bala",
+        "email": "bala@workbalance.io",
+        "role": "Frontend Developer",
+        "department": "Engineering",
+        "experience": "Mid",
+        "skills": ["React", "JavaScript"],
+        "capacity": 40,
+        "other_hours": 22,
+        "joined_at": "2026-02-15T09:00:00",
+    },
+    {
+        "id": "e3",
+        "name": "Kavi",
+        "email": "kavi@workbalance.io",
+        "role": "ML Engineer",
+        "department": "Data & AI",
+        "experience": "Senior",
+        "skills": ["Python", "ML"],
+        "capacity": 40,
+        "other_hours": 20,
+        "joined_at": "2026-03-01T09:00:00",
+    },
+    {
+        "id": "e4",
+        "name": "Divya",
+        "email": "divya@workbalance.io",
+        "role": "Product Designer",
+        "department": "Design",
+        "experience": "Mid",
+        "skills": ["React", "UIUX"],
+        "capacity": 40,
+        "other_hours": 29,
+        "joined_at": "2026-04-12T09:00:00",
+    },
+]
+
+SAMPLE_TASKS = [
+    {"id": "t1", "name": "Backend API",     "skill": "Python", "hours": 10, "assignee": "e1", "deadline_days": 4, "priority": "High",   "status": "open"},
+    {"id": "t2", "name": "Dashboard",       "skill": "React",  "hours": 8,  "assignee": "e2", "deadline_days": 5, "priority": "Medium", "status": "open"},
+    {"id": "t3", "name": "ML Integration",  "skill": "ML",     "hours": 12, "assignee": "e1", "deadline_days": 3, "priority": "High",   "status": "open"},
+    {"id": "t4", "name": "UI Design",       "skill": "UIUX",   "hours": 6,  "assignee": "e4", "deadline_days": 5, "priority": "Low",    "status": "open"},
+    {"id": "t5", "name": "Data Processing", "skill": "Python", "hours": 8,  "assignee": "e1", "deadline_days": 4, "priority": "Medium", "status": "open"},
+]
+
+
+def fresh():
+    return copy.deepcopy(SAMPLE_EMPLOYEES), copy.deepcopy(SAMPLE_TASKS)
