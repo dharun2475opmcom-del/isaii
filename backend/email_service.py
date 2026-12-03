@@ -86,12 +86,18 @@ def compose_task_assignment_email(employee: dict, task: dict, reason: str = "", 
         "",
         f"{assigned_by} has assigned a task to you in WorkBalance:",
         "",
-        f"  Task:             {task['name']}",
-        f"  Required Skill:   {task['skill']}",
-        f"  Estimated Effort: {task['hours']}h",
-        f"  Deadline:         {task['deadline_days']} day(s)",
-        f"  Priority:         {task['priority']}",
     ]
+    if task.get("project_name"):
+        lines.append(f"  Project:          {task['project_name']}")
+    lines.extend(
+        [
+            f"  Task:             {task['name']}",
+            f"  Required Skill:   {task['skill']}",
+            f"  Estimated Effort: {task['hours']}h",
+            f"  Deadline:         {task['deadline_days']} day(s)",
+            f"  Priority:         {task['priority']}",
+        ]
+    )
     if reason:
         lines.append(f"  Reason:           {reason}")
     lines.extend(

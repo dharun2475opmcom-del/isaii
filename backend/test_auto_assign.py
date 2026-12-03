@@ -1,5 +1,6 @@
 """Tests SQLite persistence, admin employee registration, and automatic agent task assignment."""
 import os
+import sqlite3
 import tempfile
 from unittest.mock import MagicMock, patch
 
@@ -8,7 +9,8 @@ os.environ["WORKBALANCE_DB_PATH"] = ":memory:"
 os.environ["WORKBALANCE_DISABLE_DOTENV"] = "1"
 os.environ["SMTP_HOST"] = ""
 
-from agent import WorkBalanceAgent
+from agent import AgentError, WorkBalanceAgent
+from database import Database
 import main
 
 
@@ -22,6 +24,7 @@ def test_sqlite_persistence_and_auto_assign():
             {
                 "name": "Auth Microservice",
                 "skill": "Go",
+                "project_id": ag.projects[0]["id"],
                 "hours": 10,
                 "assignee": "",
                 "deadline_days": 4,
@@ -101,6 +104,109 @@ def test_sqlite_persistence_and_auto_assign():
         ag_reloaded.close()
 
 
+def test_project_scoped_work_and_progress():
+    ag = WorkBalanceAgent()
+    try:
+        ag.add_task(
+            {
+                "name": "Unlinked task",
+                "skill": "Python",
+                "hours": 1,
+                "deadline_days": 1,
+            }
+        )
+        raise AssertionError("Tasks must belong to a project")
+    except AgentError as exc:
+        assert exc.status == 400
+
+    project = ag.add_project(
+        {
+            "name": "Customer Portal",
+            "client": "Example Co",
+            "description": "Deliver the customer portal.",
+            "start_date": "2026-06-01",
+            "due_date": "2026-12-31",
+            "status": "active",
+        }
+    )
+    task = ag.add_task(
+        {
+            "name": "Portal API",
+            "skill": "Python",
+            "project_id": project["id"],
+            "hours": 6,
+            "assignee": "",
+            "deadline_days": 4,
+            "priority": "High",
+        }
+    )
+
+    proposal = ag.run()
+    assert any(item["task_id"] == task["id"] for item in proposal["matching"])
+    assert next(item for item in proposal["matching"] if item["task_id"] == task["id"])["project_id"] == project["id"]
+
+    try:
+        ag.update_project(project["id"], {**project, "status": "completed"})
+        raise AssertionError("A project with pending tasks must not be completed")
+    except AgentError as exc:
+        assert exc.status == 409
+
+    ag.complete(task["id"], actual_days=2, actual_hours=6)
+    completed = ag.update_project(project["id"], {**project, "status": "completed"})
+    assert completed["status"] == "completed"
+    try:
+        ag.add_task(
+            {
+                "name": "Late addition",
+                "skill": "Python",
+                "project_id": project["id"],
+                "hours": 1,
+                "deadline_days": 1,
+            }
+        )
+        raise AssertionError("Completed projects must not accept new tasks")
+    except AgentError as exc:
+        assert exc.status == 409
+    overview = next(item for item in ag.project_overview() if item["id"] == project["id"])
+    assert overview["completed_tasks"] == 1
+    assert overview["pending_tasks"] == 0
+    assert overview["progress"] == 100
+
+    proposal = ag.run()
+    assert all(item["task_id"] != task["id"] for item in proposal["matching"])
+    ag.close()
+
+
+def test_existing_database_migration_links_legacy_tasks():
+    with tempfile.TemporaryDirectory() as tmp:
+        db_file = os.path.join(tmp, "legacy.db")
+        conn = sqlite3.connect(db_file)
+        conn.execute(
+            """
+            CREATE TABLE tasks (
+                id TEXT PRIMARY KEY, name TEXT NOT NULL, skill TEXT NOT NULL,
+                hours REAL NOT NULL, assignee TEXT NOT NULL DEFAULT '',
+                deadline_days REAL NOT NULL, priority TEXT NOT NULL DEFAULT 'Medium',
+                status TEXT NOT NULL DEFAULT 'open', actual_days REAL, actual_hours REAL
+            )
+            """
+        )
+        conn.execute(
+            "INSERT INTO tasks (id, name, skill, hours, assignee, deadline_days, priority, status) "
+            "VALUES ('old1', 'Legacy task', 'Python', 4, '', 3, 'High', 'open')"
+        )
+        conn.commit()
+        conn.close()
+
+        db = Database(db_file)
+        task = db.get_task("old1")
+        assert task["name"] == "Legacy task"
+        project = db.get_project(task["project_id"])
+        assert project["status"] == "active"
+        assert project["name"] == "Existing Work"
+        db.close()
+
+
 def test_api_handlers():
     with tempfile.TemporaryDirectory() as tmp:
         db_file = os.path.join(tmp, "api_wb.db")
@@ -110,6 +216,9 @@ def test_api_handlers():
         h = main.health()
         assert h["status"] == "ok"
         assert h["database"] == "sqlite"
+
+        created_project = main.add_project(main.ProjectIn(name="Rust Migration", client="Internal"))
+        assert created_project["status"] == "active"
 
         body = main.add_employee(
             main.EmployeeIn(
@@ -148,6 +257,7 @@ def test_api_handlers():
             main.TaskIn(
                 name="Rust Worker",
                 skill="Rust",
+                project_id=main.agent.projects[0]["id"],
                 hours=8,
                 assignee="",
                 deadline_days=4,
@@ -182,6 +292,7 @@ def test_api_handlers():
                 main.TaskIn(
                     name="Rust Telemetry",
                     skill="Rust",
+                    project_id=main.agent.projects[0]["id"],
                     hours=6,
                     assignee="",
                     deadline_days=3,
@@ -201,11 +312,14 @@ def test_api_handlers():
         main.reset()
         st = main.state()
         assert len(st["employees"]) == 4
+        assert len(st["projects"]) == 1
         assert len(main.emails()["emails"]) == 0
         main.agent.close()
 
 
 if __name__ == "__main__":
     test_sqlite_persistence_and_auto_assign()
+    test_project_scoped_work_and_progress()
+    test_existing_database_migration_links_legacy_tasks()
     test_api_handlers()
     print("ALL AUTO-ASSIGN & SQLITE TESTS PASSED")

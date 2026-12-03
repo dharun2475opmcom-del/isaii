@@ -35,8 +35,13 @@ class WorkBalanceAgent:
             self.reset()
 
     def reset(self):
-        employees, tasks = data.fresh()
-        self.db.reset_seed(employees, tasks, {"e": len(employees), "t": len(tasks), "d": 0, "p": 0, "m": 0})
+        employees, projects, tasks = data.fresh()
+        self.db.reset_seed(
+            employees,
+            projects,
+            tasks,
+            {"e": len(employees), "pr": len(projects), "t": len(tasks), "d": 0, "p": 0, "m": 0},
+        )
         self.db.set_meta("baseline", _snap(self.analyze()))
 
     def close(self):
@@ -50,6 +55,35 @@ class WorkBalanceAgent:
     @property
     def tasks(self):
         return self.db.get_tasks()
+
+    @property
+    def projects(self):
+        return self.db.get_projects()
+
+    @property
+    def active_tasks(self):
+        active_ids = {p["id"] for p in self.projects if p["status"] == "active"}
+        return [t for t in self.tasks if t["project_id"] in active_ids]
+
+    def project_overview(self):
+        tasks_by_project = {}
+        for task in self.tasks:
+            tasks_by_project.setdefault(task["project_id"], []).append(task)
+        result = []
+        for project in self.projects:
+            tasks = tasks_by_project.get(project["id"], [])
+            completed = sum(1 for task in tasks if task["status"] == "done")
+            pending = sum(1 for task in tasks if task["status"] != "done")
+            result.append(
+                {
+                    **project,
+                    "total_tasks": len(tasks),
+                    "completed_tasks": completed,
+                    "pending_tasks": pending,
+                    "progress": round(completed / len(tasks) * 100) if tasks else (100 if project["status"] == "completed" else 0),
+                }
+            )
+        return result
 
     @property
     def history(self):
@@ -87,6 +121,53 @@ class WorkBalanceAgent:
 
     def task(self, tid):
         return self.db.get_task(tid)
+
+    def add_project(self, payload: dict):
+        row = {
+            "id": self.next_id("pr"),
+            **payload,
+            "name": payload["name"].strip(),
+            "client": payload.get("client", "").strip(),
+            "description": payload.get("description", "").strip(),
+            "created_at": _now(),
+        }
+        created = self.db.insert_project(row)
+        self.touch()
+        return created
+
+    def update_project(self, pid: str, payload: dict):
+        project = self.db.get_project(pid)
+        if not project:
+            raise AgentError("Project not found", 404)
+        if payload["status"] == "completed":
+            pending = [t for t in self.tasks if t["project_id"] == pid and t["status"] != "done"]
+            if pending:
+                raise AgentError("Complete or reassign all pending tasks before completing this project.", 409)
+        fields = {
+            **payload,
+            "name": payload["name"].strip(),
+            "client": payload.get("client", "").strip(),
+            "description": payload.get("description", "").strip(),
+        }
+        updated = self.db.update_project(pid, fields)
+        self.touch()
+        return updated
+
+    def delete_project(self, pid: str):
+        if not self.db.get_project(pid):
+            raise AgentError("Project not found", 404)
+        if any(t["project_id"] == pid for t in self.tasks):
+            raise AgentError("Move or delete this project's tasks before deleting the project.", 409)
+        self.db.delete_project(pid)
+        self.touch()
+
+    def _active_project(self, project_id: str):
+        project = self.db.get_project(project_id)
+        if not project:
+            raise AgentError("Select an existing project for this task.", 400)
+        if project["status"] != "active":
+            raise AgentError("Tasks can only be added to active projects.", 409)
+        return project
 
     def register_employee(self, payload: dict, auto_assign: bool = True):
         """Admin registers a new employee's name, details, and skills in the database.
@@ -128,9 +209,11 @@ class WorkBalanceAgent:
         self.touch()
 
     def add_task(self, payload: dict, auto_assign: bool = False):
+        project_id = (payload.get("project_id") or "").strip()
+        self._active_project(project_id)
         if payload.get("assignee") and not self.emp(payload["assignee"]):
             raise AgentError("Unknown assignee", 400)
-        row = {"id": self.next_id("t"), **payload, "status": "open"}
+        row = {"id": self.next_id("t"), **payload, "project_id": project_id, "status": "open"}
         created = self.db.insert_task(row)
         self.touch()
         # If created unassigned and auto_assign is requested, find best qualified employee with room
@@ -140,10 +223,20 @@ class WorkBalanceAgent:
         return created
 
     def update_task(self, tid: str, payload: dict):
-        if not self.task(tid):
+        existing = self.task(tid)
+        if not existing:
             raise AgentError("Task not found", 404)
         d = dict(payload)
         d.pop("assignee", None)  # existing assignments change via approval or agent auto-assign
+        project_id = (d.get("project_id") or "").strip()
+        project = self.db.get_project(project_id)
+        if not project:
+            raise AgentError("Select an existing project for this task.", 400)
+        if project["status"] != "active" and not (
+            existing["status"] == "done" and project_id == existing["project_id"]
+        ):
+            raise AgentError("Open tasks can only belong to active projects.", 409)
+        d["project_id"] = project_id
         updated = self.db.update_task(tid, d)
         self.touch()
         return updated
@@ -165,6 +258,9 @@ class WorkBalanceAgent:
             task = self.task(tid)
             if not emp or not task:
                 continue
+            project = self.db.get_project(task["project_id"])
+            if project:
+                task = {**task, "project_name": project["name"]}
             reason = mv.get("reason") or default_reason
             result = email_service.send_task_assignment_email(
                 emp, task, reason=reason, assigned_by=assigned_by
@@ -209,7 +305,7 @@ class WorkBalanceAgent:
 
     def _auto_assign_single_task(self, tid: str):
         employees = self.db.get_employees()
-        tasks = self.db.get_tasks()
+        tasks = self.active_tasks
         t = next((x for x in tasks if x["id"] == tid), None)
         if not t or t.get("assignee"):
             return None
@@ -234,6 +330,7 @@ class WorkBalanceAgent:
         mv = {
             "task_id": tid,
             "task": t["name"],
+            "project_id": t["project_id"],
             "hours": t["hours"],
             "from_id": "",
             "to_id": best["id"],
@@ -262,7 +359,7 @@ class WorkBalanceAgent:
         """Agent accesses the SQLite database, analyzes open tasks vs the employee's
         skills and capacity, and automatically assigns matching work to that employee."""
         employees = self.db.get_employees()
-        tasks = self.db.get_tasks()
+        tasks = self.active_tasks
         target = next((e for e in employees if e["id"] == eid), None)
         if not target:
             raise AgentError("Employee not found", 404)
@@ -345,12 +442,12 @@ class WorkBalanceAgent:
 
     # ---- agent modules ----
     def analyze(self):
-        return analyze(self.employees, self.tasks)
+        return analyze(self.employees, self.active_tasks)
 
     def run(self):
         """Full pipeline. Reads database and produces a PENDING proposal; nothing is assigned yet."""
         employees = self.employees
-        tasks = self.tasks
+        tasks = self.active_tasks
         analysis = analyze(employees, tasks)
         strategies, rec = optimize(employees, tasks)
         explanation, source = gemini_service.explain(analysis, strategies, rec)
@@ -360,6 +457,7 @@ class WorkBalanceAgent:
             "status": "pending",
             "version": self.version,
             "analysis": analysis,
+            "projects": self.project_overview(),
             "matching": matching(employees, tasks),
             "strategies": strategies,
             "recommended": rec,
@@ -387,7 +485,7 @@ class WorkBalanceAgent:
         p = self._pending()
         s = self._strategy(p, key)
         employees = self.employees
-        tasks = self.tasks
+        tasks = self.active_tasks
         task_ids = {t["id"] for t in tasks}
         assign = dict(s["assignments"])
         assign.update({k: v for k, v in (overrides or {}).items() if k in task_ids})

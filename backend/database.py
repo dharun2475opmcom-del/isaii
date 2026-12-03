@@ -24,6 +24,17 @@ class Database:
         with self._conn:
             self._conn.executescript(
                 """
+                CREATE TABLE IF NOT EXISTS projects (
+                    id TEXT PRIMARY KEY,
+                    name TEXT NOT NULL,
+                    client TEXT NOT NULL DEFAULT '',
+                    description TEXT NOT NULL DEFAULT '',
+                    start_date TEXT NOT NULL DEFAULT '',
+                    due_date TEXT NOT NULL DEFAULT '',
+                    status TEXT NOT NULL DEFAULT 'active',
+                    created_at TEXT NOT NULL
+                );
+
                 CREATE TABLE IF NOT EXISTS employees (
                     id TEXT PRIMARY KEY,
                     name TEXT NOT NULL,
@@ -43,6 +54,7 @@ class Database:
                     skill TEXT NOT NULL,
                     hours REAL NOT NULL,
                     assignee TEXT NOT NULL DEFAULT '',
+                    project_id TEXT NOT NULL DEFAULT '',
                     deadline_days REAL NOT NULL,
                     priority TEXT NOT NULL DEFAULT 'Medium',
                     status TEXT NOT NULL DEFAULT 'open',
@@ -85,20 +97,56 @@ class Database:
                 """
             )
 
+            task_columns = {
+                row["name"] for row in self._conn.execute("PRAGMA table_info(tasks)").fetchall()
+            }
+            if "project_id" not in task_columns:
+                self._conn.execute("ALTER TABLE tasks ADD COLUMN project_id TEXT NOT NULL DEFAULT ''")
+
+            unlinked = self._conn.execute(
+                "SELECT COUNT(*) AS cnt FROM tasks WHERE project_id = ''"
+            ).fetchone()["cnt"]
+            if unlinked:
+                active = self._conn.execute(
+                    "SELECT id FROM projects WHERE status = 'active' ORDER BY rowid LIMIT 1"
+                ).fetchone()
+                if active:
+                    project_id = active["id"]
+                else:
+                    project_id = "pr-migrated"
+                    self._conn.execute(
+                        """
+                        INSERT OR IGNORE INTO projects
+                            (id, name, client, description, start_date, due_date, status, created_at)
+                        VALUES (?, ?, '', ?, '', '', 'active', datetime('now'))
+                        """,
+                        (project_id, "Existing Work", "Migrated tasks from the previous version."),
+                    )
+                self._conn.execute("UPDATE tasks SET project_id = ? WHERE project_id = ''", (project_id,))
+
     def is_empty(self) -> bool:
         row = self._conn.execute("SELECT COUNT(*) AS cnt FROM employees").fetchone()
         has_meta = self._conn.execute("SELECT COUNT(*) AS cnt FROM meta WHERE key = 'seq'").fetchone()
         return row["cnt"] == 0 and has_meta["cnt"] == 0
 
-    def reset_seed(self, employees: List[Dict[str, Any]], tasks: List[Dict[str, Any]], seq: Dict[str, int]):
+    def reset_seed(
+        self,
+        employees: List[Dict[str, Any]],
+        projects: List[Dict[str, Any]],
+        tasks: List[Dict[str, Any]],
+        seq: Dict[str, int],
+    ):
         with self._conn:
             self._conn.execute("DELETE FROM employees")
             self._conn.execute("DELETE FROM tasks")
+            self._conn.execute("DELETE FROM projects")
             self._conn.execute("DELETE FROM decisions")
             self._conn.execute("DELETE FROM emails")
             self._conn.execute("DELETE FROM meta")
             for e in employees:
                 self._insert_employee_conn(e)
+            for p in projects:
+                self._insert_project_conn(p)
             for t in tasks:
                 self._insert_task_conn(t)
             self._set_meta_conn("seq", seq)
@@ -125,11 +173,29 @@ class Database:
             ),
         )
 
+    def _insert_project_conn(self, p: Dict[str, Any]):
+        self._conn.execute(
+            """
+            INSERT INTO projects (id, name, client, description, start_date, due_date, status, created_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                p["id"],
+                p["name"],
+                p.get("client", ""),
+                p.get("description", ""),
+                p.get("start_date", ""),
+                p.get("due_date", ""),
+                p.get("status", "active"),
+                p.get("created_at", ""),
+            ),
+        )
+
     def _insert_task_conn(self, t: Dict[str, Any]):
         self._conn.execute(
             """
-            INSERT INTO tasks (id, name, skill, hours, assignee, deadline_days, priority, status, actual_days, actual_hours)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            INSERT INTO tasks (id, name, skill, hours, assignee, project_id, deadline_days, priority, status, actual_days, actual_hours)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 t["id"],
@@ -137,6 +203,7 @@ class Database:
                 t["skill"],
                 float(t["hours"]),
                 t.get("assignee") or "",
+                t["project_id"],
                 float(t["deadline_days"]),
                 t.get("priority", "Medium"),
                 t.get("status", "open"),
@@ -159,6 +226,18 @@ class Database:
             "joined_at": r["joined_at"],
         }
 
+    def _row_to_project(self, r: sqlite3.Row) -> Dict[str, Any]:
+        return {
+            "id": r["id"],
+            "name": r["name"],
+            "client": r["client"],
+            "description": r["description"],
+            "start_date": r["start_date"],
+            "due_date": r["due_date"],
+            "status": r["status"],
+            "created_at": r["created_at"],
+        }
+
     def _row_to_task(self, r: sqlite3.Row) -> Dict[str, Any]:
         d = {
             "id": r["id"],
@@ -166,6 +245,7 @@ class Database:
             "skill": r["skill"],
             "hours": r["hours"],
             "assignee": r["assignee"],
+            "project_id": r["project_id"],
             "deadline_days": r["deadline_days"],
             "priority": r["priority"],
             "status": r["status"],
@@ -235,6 +315,48 @@ class Database:
         with self._conn:
             self._conn.execute("DELETE FROM employees WHERE id = ?", (eid,))
 
+    # ---- projects ----
+    def get_projects(self) -> List[Dict[str, Any]]:
+        rows = self._conn.execute("SELECT * FROM projects ORDER BY rowid ASC").fetchall()
+        return [self._row_to_project(r) for r in rows]
+
+    def get_project(self, pid: str) -> Optional[Dict[str, Any]]:
+        r = self._conn.execute("SELECT * FROM projects WHERE id = ?", (pid,)).fetchone()
+        return self._row_to_project(r) if r else None
+
+    def insert_project(self, p: Dict[str, Any]) -> Dict[str, Any]:
+        with self._conn:
+            self._insert_project_conn(p)
+        return self.get_project(p["id"])
+
+    def update_project(self, pid: str, fields: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+        existing = self.get_project(pid)
+        if not existing:
+            return None
+        merged = {**existing, **fields}
+        with self._conn:
+            self._conn.execute(
+                """
+                UPDATE projects
+                SET name = ?, client = ?, description = ?, start_date = ?, due_date = ?, status = ?
+                WHERE id = ?
+                """,
+                (
+                    merged["name"],
+                    merged.get("client", ""),
+                    merged.get("description", ""),
+                    merged.get("start_date", ""),
+                    merged.get("due_date", ""),
+                    merged.get("status", "active"),
+                    pid,
+                ),
+            )
+        return self.get_project(pid)
+
+    def delete_project(self, pid: str):
+        with self._conn:
+            self._conn.execute("DELETE FROM projects WHERE id = ?", (pid,))
+
     # ---- tasks ----
     def get_tasks(self) -> List[Dict[str, Any]]:
         rows = self._conn.execute("SELECT * FROM tasks ORDER BY rowid ASC").fetchall()
@@ -258,7 +380,7 @@ class Database:
             self._conn.execute(
                 """
                 UPDATE tasks
-                SET name = ?, skill = ?, hours = ?, assignee = ?, deadline_days = ?,
+                SET name = ?, skill = ?, hours = ?, assignee = ?, project_id = ?, deadline_days = ?,
                     priority = ?, status = ?, actual_days = ?, actual_hours = ?
                 WHERE id = ?
                 """,
@@ -267,6 +389,7 @@ class Database:
                     merged["skill"],
                     float(merged["hours"]),
                     merged.get("assignee") or "",
+                    merged["project_id"],
                     float(merged["deadline_days"]),
                     merged.get("priority", "Medium"),
                     merged.get("status", "open"),

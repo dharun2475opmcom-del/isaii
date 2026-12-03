@@ -55,14 +55,27 @@ SAMPLE_EMPLOYEES = [
     },
 ]
 
+SAMPLE_PROJECTS = [
+    {
+        "id": "pr1",
+        "name": "WorkBalance Platform Launch",
+        "client": "Internal",
+        "description": "Build and launch the workforce optimization platform.",
+        "start_date": "2026-01-01",
+        "due_date": "2026-12-31",
+        "status": "active",
+        "created_at": "2026-01-01T09:00:00",
+    },
+]
+
 SAMPLE_TASKS = [
-    {"id": "t1", "name": "Backend API",     "skill": "Python", "hours": 10, "assignee": "e1", "deadline_days": 4, "priority": "High",   "status": "open"},
-    {"id": "t2", "name": "Dashboard",       "skill": "React",  "hours": 8,  "assignee": "e2", "deadline_days": 5, "priority": "Medium", "status": "open"},
-    {"id": "t3", "name": "ML Integration",  "skill": "ML",     "hours": 12, "assignee": "e1", "deadline_days": 3, "priority": "High",   "status": "open"},
-    {"id": "t4", "name": "UI Design",       "skill": "UIUX",   "hours": 6,  "assignee": "e4", "deadline_days": 5, "priority": "Low",    "status": "open"},
-    {"id": "t5", "name": "Data Processing", "skill": "Python", "hours": 8,  "assignee": "e1", "deadline_days": 4, "priority": "Medium", "status": "open"},
+    {"id": "t1", "project_id": "pr1", "name": "Backend API",     "skill": "Python", "hours": 10, "assignee": "e1", "deadline_days": 4, "priority": "High",   "status": "open"},
+    {"id": "t2", "project_id": "pr1", "name": "Dashboard",       "skill": "React",  "hours": 8,  "assignee": "e2", "deadline_days": 5, "priority": "Medium", "status": "open"},
+    {"id": "t3", "project_id": "pr1", "name": "ML Integration",  "skill": "ML",     "hours": 12, "assignee": "e1", "deadline_days": 3, "priority": "High",   "status": "open"},
+    {"id": "t4", "project_id": "pr1", "name": "UI Design",       "skill": "UIUX",   "hours": 6,  "assignee": "e4", "deadline_days": 5, "priority": "Low",    "status": "open"},
+    {"id": "t5", "project_id": "pr1", "name": "Data Processing", "skill": "Python", "hours": 8,  "assignee": "e1", "deadline_days": 4, "priority": "Medium", "status": "open"},
 ]
 
 
 def fresh():
-    return copy.deepcopy(SAMPLE_EMPLOYEES), copy.deepcopy(SAMPLE_TASKS)
+    return copy.deepcopy(SAMPLE_EMPLOYEES), copy.deepcopy(SAMPLE_PROJECTS), copy.deepcopy(SAMPLE_TASKS)

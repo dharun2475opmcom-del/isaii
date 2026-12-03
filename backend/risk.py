@@ -69,7 +69,8 @@ def analyze(employees, tasks):
         cum = 0.0
         for t in ts:
             base = {"id": t["id"], "name": t["name"], "skill": t["skill"], "hours": t["hours"],
-                    "assignee": eid, "assignee_name": e["name"] if e else "Unassigned",
+                    "project_id": t.get("project_id"), "assignee": eid,
+                    "assignee_name": e["name"] if e else "Unassigned",
                     "deadline_days": t["deadline_days"], "priority": t["priority"]}
             if not e:
                 task_rows.append({**base, "skill_match": False, "est_days": None, "slack_days": None,
@@ -126,5 +127,12 @@ def matching(employees, tasks):
             skill = has_skill(e, t["skill"])
             cands.append({"employee_id": e["id"], "name": e["name"], "skill_match": skill,
                           "free_hours": round(free, 1), "fits": skill and free >= t["hours"], "current": current})
-        out.append({"task_id": t["id"], "task": t["name"], "skill": t["skill"], "hours": t["hours"], "candidates": cands})
+        out.append({
+            "task_id": t["id"],
+            "task": t["name"],
+            "project_id": t.get("project_id"),
+            "skill": t["skill"],
+            "hours": t["hours"],
+            "candidates": cands,
+        })
     return out

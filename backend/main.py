@@ -1,4 +1,4 @@
-from typing import Dict, List, Optional
+from typing import Dict, List, Literal, Optional
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
@@ -37,11 +37,21 @@ class EmployeeIn(BaseModel):
 class TaskIn(BaseModel):
     name: str = Field(min_length=1)
     skill: str = Field(min_length=1)
+    project_id: str = Field(min_length=1)
     hours: float = Field(gt=0)
     assignee: str = ""
     deadline_days: float = Field(gt=0)
     priority: str = "Medium"
     auto_assign: bool = False
+
+
+class ProjectIn(BaseModel):
+    name: str = Field(min_length=1)
+    client: str = ""
+    description: str = ""
+    start_date: str = ""
+    due_date: str = ""
+    status: Literal["active", "completed"] = "active"
 
 
 class DecisionIn(BaseModel):
@@ -76,7 +86,7 @@ def health():
 
 @app.get("/api/state")
 def state():
-    return {"employees": agent.employees, "tasks": agent.tasks}
+    return {"employees": agent.employees, "projects": agent.project_overview(), "tasks": agent.tasks}
 
 
 @app.post("/api/reset")
@@ -87,7 +97,31 @@ def reset():
 
 @app.get("/api/dashboard")
 def dashboard():
-    return agent.analyze()
+    result = agent.analyze()
+    result["projects"] = agent.project_overview()
+    return result
+
+
+# ---- projects ----
+@app.get("/api/projects")
+def projects():
+    return agent.project_overview()
+
+
+@app.post("/api/projects")
+def add_project(p: ProjectIn):
+    return agent.add_project(p.model_dump())
+
+
+@app.put("/api/projects/{pid}")
+def edit_project(pid: str, p: ProjectIn):
+    return agent.update_project(pid, p.model_dump())
+
+
+@app.delete("/api/projects/{pid}")
+def delete_project(pid: str):
+    agent.delete_project(pid)
+    return {"ok": True}
 
 
 # ---- employees / tasks (persisted to SQLite) ----

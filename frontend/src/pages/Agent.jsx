@@ -27,7 +27,7 @@ const Metric = ({ label, value, bad }) => (
   <div className="rounded-lg bg-slate-50 px-3 py-2"><p className="text-[11px] uppercase text-slate-500">{label}</p><p className={`text-lg font-bold ${bad ? "text-red-600" : "text-slate-900"}`}>{value}</p></div>
 );
 
-function StrategyCard({ s, recommended, selected, onSelect, disabled }) {
+function StrategyCard({ s, recommended, selected, onSelect, disabled, projectName }) {
   const m = s.metrics;
   return (
     <div onClick={() => !disabled && onSelect(s.key)} className={`cursor-pointer rounded-xl border-2 bg-white p-4 transition ${selected ? "border-blue-600 shadow-md" : "border-slate-200 hover:border-slate-300"}`}>
@@ -46,7 +46,7 @@ function StrategyCard({ s, recommended, selected, onSelect, disabled }) {
       </div>
       <div className="mt-3 space-y-1 text-sm">
         {s.moves.length === 0 ? <p className="text-slate-400">No changes</p> : s.moves.map((mv) => (
-          <p key={mv.task_id} className="flex items-center gap-1.5 text-slate-700"><b>{mv.task}</b> ({mv.hours}h) {mv.from_name} <ArrowRight size={14} className="text-blue-600" /> <b>{mv.to_name}</b></p>
+          <p key={mv.task_id} className="flex flex-wrap items-center gap-1.5 text-slate-700"><b>{mv.task}</b><span className="text-xs text-slate-500">· {projectName(mv.project_id)}</span> ({mv.hours}h) {mv.from_name} <ArrowRight size={14} className="text-blue-600" /> <b>{mv.to_name}</b></p>
         ))}
       </div>
       <p className="mt-3 text-[11px] text-slate-400">Projected · composite score {m.score} (lower is better)</p>
@@ -89,13 +89,14 @@ export default function Agent({ go, tick, refresh }) {
   if (p === undefined) return <Loading />;
   const pending = p?.status === "pending";
   const strat = p?.strategies.find((s) => s.key === sel);
+  const projectName = (id) => p?.projects?.find((project) => project.id === id)?.name || "Project";
   const chart = p ? p.analysis.employees.map((e, i) => ({ name: e.name, ...Object.fromEntries(p.strategies.map((s) => [s.name, s.utilization[i].utilization])) })) : [];
   const ex = p?.explanation;
 
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div><h1 className="text-2xl font-bold text-slate-900">WorkBalance AI Agent</h1><p className="text-sm text-slate-500">Python calculates risks and allocations. Gemini explains. You decide.</p></div>
+        <div><h1 className="text-2xl font-bold text-slate-900">WorkBalance AI Agent</h1><p className="text-sm text-slate-500">The agent optimizes pending work across all active projects; completed projects are excluded.</p></div>
         <Btn onClick={run} disabled={busy}><Play size={16} />{busy ? "Working…" : p ? "Re-run analysis" : "Analyze Workforce"}</Btn>
       </div>
       <Stepper p={p} />
@@ -113,7 +114,7 @@ export default function Agent({ go, tick, refresh }) {
               ))}
               {p.analysis.tasks.filter((t) => t.delay_level !== "Low" || !t.skill_match).map((t) => (
                 <div key={t.id} className="flex items-center justify-between rounded-lg bg-slate-50 px-3 py-2">
-                  <span><b>{t.name}</b> ({t.assignee_name}) – est. {t.est_days}d vs {t.deadline_days}d {!t.skill_match && <Badge tone="red">skill mismatch</Badge>}</span><Badge>{t.status}</Badge>
+                  <span><b>{t.name}</b> <span className="text-xs text-slate-500">· {projectName(t.project_id)}</span> ({t.assignee_name}) – est. {t.est_days}d vs {t.deadline_days}d {!t.skill_match && <Badge tone="red">skill mismatch</Badge>}</span><Badge>{t.status}</Badge>
                 </div>
               ))}
             </div>
@@ -122,7 +123,7 @@ export default function Agent({ go, tick, refresh }) {
             <Table head={["Task", "Eligible (skill + room)", "Skill but no room"]}>
               {p.matching.map((m) => (
                 <tr key={m.task_id}>
-                  <Td className="font-semibold">{m.task} <span className="text-xs text-slate-400">{m.skill} · {m.hours}h</span></Td>
+                  <Td className="font-semibold">{m.task}<div className="text-xs font-normal text-slate-400">{projectName(m.project_id)} · {m.skill} · {m.hours}h</div></Td>
                   <Td>{m.candidates.filter((c) => c.fits).map((c) => <span key={c.employee_id} className="mr-1"><Badge tone="green">{c.name}{c.current ? " (current)" : ""} · {c.free_hours}h free</Badge></span>)}{!m.candidates.some((c) => c.fits) && <span className="text-red-600">none</span>}</Td>
                   <Td>{m.candidates.filter((c) => c.skill_match && !c.fits).map((c) => <span key={c.employee_id} className="mr-1"><Badge tone="amber">{c.name} · {c.free_hours}h</Badge></span>)}</Td>
                 </tr>
@@ -133,7 +134,7 @@ export default function Agent({ go, tick, refresh }) {
 
         <Card title="Strategy comparison (projected – nothing applied yet)">
           <div className="grid gap-4 lg:grid-cols-3">
-            {p.strategies.map((s) => <StrategyCard key={s.key} s={s} recommended={s.key === p.recommended} selected={sel === s.key} onSelect={setSel} disabled={!pending} />)}
+            {p.strategies.map((s) => <StrategyCard key={s.key} s={s} recommended={s.key === p.recommended} selected={sel === s.key} onSelect={setSel} disabled={!pending} projectName={projectName} />)}
           </div>
           <div className="mt-6 h-64">
             <ResponsiveContainer>
@@ -173,7 +174,7 @@ export default function Agent({ go, tick, refresh }) {
                     {p.matching.map((m) => {
                       const base = strat.assignments[m.task_id];
                       return (
-                        <label key={m.task_id} className="text-xs font-medium text-slate-700">{m.task} ({m.skill}, {m.hours}h)
+                        <label key={m.task_id} className="text-xs font-medium text-slate-700">{m.task} · {projectName(m.project_id)} ({m.skill}, {m.hours}h)
                           <select className={`${inputCls} mt-1`} value={over[m.task_id] ?? base} onChange={(e) => { setOver({ ...over, [m.task_id]: e.target.value }); setPrev(null); }}>
                             {m.candidates.filter((c) => c.skill_match || c.employee_id === base).map((c) => <option key={c.employee_id} value={c.employee_id}>{c.name}</option>)}
                           </select>

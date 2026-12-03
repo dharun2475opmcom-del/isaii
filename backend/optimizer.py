@@ -23,7 +23,8 @@ def _moves(employees, T, current, assign):
     for t in T:
         a, b = current.get(t["id"]), assign.get(t["id"])
         if a != b:
-            out.append({"task_id": t["id"], "task": t["name"], "hours": t["hours"], "from_id": a, "to_id": b,
+            out.append({"task_id": t["id"], "task": t["name"], "project_id": t.get("project_id"),
+                        "hours": t["hours"], "from_id": a, "to_id": b,
                         "from_name": name.get(a, "Unassigned"), "to_name": name.get(b, "Unassigned")})
     return out
 
