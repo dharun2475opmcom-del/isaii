@@ -13,7 +13,7 @@ def has_skill(emp, skill):
 
 
 def open_tasks(tasks):
-    return [t for t in tasks if t.get("status", "open") == "open"]
+    return [t for t in tasks if t.get("status", "open") != "done"]
 
 
 def level(score):

@@ -2,8 +2,10 @@
 import os
 os.environ["GEMINI_API_KEY"] = ""
 from agent import WorkBalanceAgent, AgentError
+from test_fixtures import seed_sample_workload
 
 a = WorkBalanceAgent()
+seed_sample_workload(a)
 an = a.analyze()
 print("ASSIGNED:", {r["name"]: r["assigned_hours"] for r in an["employees"]})
 assert {r["name"]: r["assigned_hours"] for r in an["employees"]} == {"Arun": 50, "Bala": 30, "Kavi": 20, "Divya": 35}
@@ -34,9 +36,9 @@ try: a.decide("approve"); raise SystemExit("double approve")
 except AgentError as e: print("BLOCKED:", e)
 
 # reject + modify paths
-a2 = WorkBalanceAgent(); a2.run(); a2.decide("reject")
+a2 = WorkBalanceAgent(); seed_sample_workload(a2); a2.run(); a2.decide("reject")
 assert [t["assignee"] for t in a2.tasks] == ["e1", "e2", "e1", "e4", "e1"]
-a3 = WorkBalanceAgent(); a3.run()
+a3 = WorkBalanceAgent(); seed_sample_workload(a3); a3.run()
 r3 = a3.decide("modify", "balanced", {"t5": "e3"})
 print("MODIFIED:", [(m["task"], m["to_name"]) for m in r3["moves"]], r3["actual"]["summary"]["max_utilization"])
 a3.complete("t1", 3, 11); print("FEEDBACK outcomes:", a3.feedback()["outcomes"])

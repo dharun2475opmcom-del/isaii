@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import { ArrowRight, Bot, CheckCircle2, Mail, Pencil, Plus, Sparkles, Trash2, UserPlus } from "lucide-react";
+import { ArrowRight, Bot, Check, CheckCircle2, Copy, Mail, Pencil, Plus, Sparkles, Trash2, UserPlus } from "lucide-react";
 import { api, errText } from "../api";
 import { Alert, Badge, Bar, Btn, Card, Field, Loading, Table, Td, inputCls } from "../components.jsx";
 
@@ -22,6 +22,8 @@ export default function Employees({ go, tick, refresh }) {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
   const [autoResult, setAutoResult] = useState(null);
+  const [credentials, setCredentials] = useState(null);
+  const [copied, setCopied] = useState(false);
 
   useEffect(() => {
     api.get("/dashboard").then((r) => setRows(r.data.employees)).catch((e) => setErr(errText(e)));
@@ -29,6 +31,7 @@ export default function Employees({ go, tick, refresh }) {
 
   const save = async () => {
     setErr("");
+    setCredentials(null);
     setBusy(true);
     const body = {
       ...form,
@@ -43,6 +46,7 @@ export default function Employees({ go, tick, refresh }) {
       } else {
         const res = await api.post("/employees", body);
         setAutoResult(res.data.auto_assignment || null);
+        setCredentials({ ...res.data.login_credentials, credential_email: res.data.credential_email });
       }
       setForm(empty);
       setEditing(null);
@@ -54,38 +58,50 @@ export default function Employees({ go, tick, refresh }) {
     }
   };
 
-  const runAutoAssign = async (e) => {
+  const copyTemporaryPassword = async () => {
+    try {
+      await navigator.clipboard.writeText(credentials.temporary_password);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1500);
+    } catch {
+      setErr("Could not copy the temporary password. Select it and copy it manually.");
+    }
+  };
+
+  const runAutoAssign = async (employee) => {
     setErr("");
     setBusy(true);
     try {
-      const res = await api.post(`/agent/auto-assign/${e.id}`);
+      const res = await api.post(`/agent/auto-assign/${employee.id}`);
       setAutoResult(res.data);
       refresh();
-    } catch (ex) {
-      setErr(errText(ex));
+    } catch (e) {
+      setErr(errText(e));
     } finally {
       setBusy(false);
     }
   };
 
-  const edit = (e) => {
-    setEditing(e.id);
+  const edit = (employee) => {
+    setEditing(employee.id);
     setAutoResult(null);
+    setCredentials(null);
     setForm({
-      name: e.name,
-      email: e.email || "",
-      role: e.role || "",
-      department: e.department || "",
-      experience: e.experience || "Mid",
-      skills: e.skills.join(", "),
-      capacity: e.capacity,
-      other_hours: e.other_hours,
+      name: employee.name,
+      email: employee.email || "",
+      role: employee.role || "",
+      department: employee.department || "",
+      experience: employee.experience || "Mid",
+      skills: employee.skills.join(", "),
+      capacity: employee.capacity,
+      other_hours: employee.other_hours,
       auto_assign: true,
     });
   };
 
   const del = async (id) => {
     setErr("");
+    setCredentials(null);
     try {
       await api.delete(`/employees/${id}`);
       refresh();
@@ -106,6 +122,30 @@ export default function Employees({ go, tick, refresh }) {
 
       {err && <Alert>{err}</Alert>}
 
+      {credentials && (
+        <Alert tone="blue">
+          <div className="space-y-2">
+            <p className="font-semibold">Employee profile and login created. The temporary password is shown once below.</p>
+            <p>Email: <b>{credentials.email}</b></p>
+            <p>
+              {credentials.credential_email?.status === "sent"
+                ? "Login credentials were emailed to the employee."
+                : credentials.credential_email?.status === "failed"
+                  ? `Credential email could not be sent: ${credentials.credential_email.error}`
+                  : "Credential email was not sent. Configure SMTP to email credentials automatically."}
+            </p>
+            <div className="flex flex-wrap items-center gap-3">
+              <code className="select-all rounded-lg bg-white px-3 py-2 font-mono text-sm">{credentials.temporary_password}</code>
+              <Btn type="button" variant="ghost" onClick={copyTemporaryPassword}>
+                {copied ? <Check size={15} /> : <Copy size={15} />}
+                {copied ? "Copied" : "Copy temporary password"}
+              </Btn>
+            </div>
+            <p className="text-xs">The employee must set a new password at first sign-in.</p>
+          </div>
+        </Alert>
+      )}
+
       {autoResult && (
         <Alert tone={autoResult.assigned_count > 0 ? "green" : "blue"}>
           <div className="space-y-2">
@@ -115,10 +155,10 @@ export default function Employees({ go, tick, refresh }) {
             </div>
             {autoResult.moves?.length > 0 && (
               <ul className="space-y-1 pl-6 text-xs">
-                {autoResult.moves.map((mv) => (
-                  <li key={mv.task_id} className="flex flex-wrap items-center gap-1.5">
-                    <b>{mv.task}</b> ({mv.hours}h): {mv.from_name} <ArrowRight size={12} /> <b>{mv.to_name}</b>
-                    {mv.reason && <span className="text-slate-600">— {mv.reason}</span>}
+                {autoResult.moves.map((move) => (
+                  <li key={move.task_id} className="flex flex-wrap items-center gap-1.5">
+                    <b>{move.task}</b> ({move.hours}h): {move.from_name} <ArrowRight size={12} /> <b>{move.to_name}</b>
+                    {move.reason && <span className="text-slate-600"> - {move.reason}</span>}
                   </li>
                 ))}
               </ul>
@@ -131,7 +171,7 @@ export default function Employees({ go, tick, refresh }) {
                   {autoResult.emails[0].recipient_email ? ` to ${autoResult.emails[0].recipient_email}` : ""}.
                 </span>
                 <button onClick={() => go("emails")} className="font-semibold underline hover:text-emerald-900">
-                  View in Emails →
+                  View in Emails &rarr;
                 </button>
               </div>
             )}
@@ -144,8 +184,8 @@ export default function Employees({ go, tick, refresh }) {
           <Field label="Full name *">
             <input className={inputCls} value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder="e.g. Priya Sharma" />
           </Field>
-          <Field label="Email">
-            <input type="email" className={inputCls} value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} placeholder="priya@workbalance.io" />
+          <Field label="Work email *">
+            <input type="email" required className={inputCls} value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} placeholder="priya@workbalance.io" />
           </Field>
           <Field label="Role / Title">
             <input className={inputCls} value={form.role} onChange={(e) => setForm({ ...form, role: e.target.value })} placeholder="e.g. ML Engineer" />
@@ -188,9 +228,9 @@ export default function Employees({ go, tick, refresh }) {
             <span className="text-xs text-slate-500">Editing employee record in SQLite database.</span>
           )}
           <div className="flex items-center gap-2">
-            <Btn onClick={save} disabled={busy || !form.name.trim() || !form.skills.trim()}>
+            <Btn onClick={save} disabled={busy || !form.name.trim() || !form.email.trim() || !form.skills.trim()}>
               {editing ? <Plus size={16} /> : <UserPlus size={16} />}
-              {busy ? "Processing…" : editing ? "Save changes" : "Register & Auto-Assign"}
+              {busy ? "Processing..." : editing ? "Save changes" : form.auto_assign ? "Register & Auto-Assign" : "Register employee"}
             </Btn>
             {editing && (
               <Btn variant="ghost" onClick={() => { setEditing(null); setForm(empty); }}>
@@ -206,44 +246,44 @@ export default function Employees({ go, tick, refresh }) {
 
       <Card title={`Team Directory (${rows.length} employees in database)`}>
         <Table head={["Employee", "Role & Dept", "Skills", "Capacity", "Other", "Task hrs", "Assigned", "Utilization", "Status", ""]}>
-          {rows.map((e) => (
-            <tr key={e.id}>
+          {rows.map((employee) => (
+            <tr key={employee.id}>
               <Td>
-                <div className="font-semibold text-slate-900">{e.name}</div>
-                {e.email && <div className="text-xs text-slate-400">{e.email}</div>}
+                <div className="font-semibold text-slate-900">{employee.name}</div>
+                {employee.email && <div className="text-xs text-slate-400">{employee.email}</div>}
               </Td>
               <Td>
-                <div className="text-slate-800">{e.role || "–"}</div>
+                <div className="text-slate-800">{employee.role || "-"}</div>
                 <div className="text-xs text-slate-400">
-                  {[e.department, e.experience].filter(Boolean).join(" · ") || "–"}
+                  {[employee.department, employee.experience].filter(Boolean).join(" / ") || "-"}
                 </div>
               </Td>
               <Td>
                 <div className="flex flex-wrap gap-1">
-                  {e.skills.map((s) => (
-                    <Badge key={s} tone="blue">{s}</Badge>
+                  {employee.skills.map((skill) => (
+                    <Badge key={skill} tone="blue">{skill}</Badge>
                   ))}
                 </div>
               </Td>
-              <Td>{e.capacity}h</Td>
-              <Td>{e.other_hours}h</Td>
-              <Td>{e.task_hours}h</Td>
-              <Td className="font-semibold">{e.assigned_hours}h</Td>
-              <Td><Bar value={e.utilization} /></Td>
-              <Td><Badge>{e.status}</Badge></Td>
+              <Td>{employee.capacity}h</Td>
+              <Td>{employee.other_hours}h</Td>
+              <Td>{employee.task_hours}h</Td>
+              <Td className="font-semibold">{employee.assigned_hours}h</Td>
+              <Td><Bar value={employee.utilization} /></Td>
+              <Td><Badge>{employee.status}</Badge></Td>
               <Td className="whitespace-nowrap">
                 <button
                   title="Auto-assign matching tasks from database"
                   disabled={busy}
-                  onClick={() => runAutoAssign(e)}
+                  onClick={() => runAutoAssign(employee)}
                   className="p-1 text-slate-500 hover:text-emerald-600 disabled:opacity-40"
                 >
                   <Bot size={16} />
                 </button>
-                <button title="Edit employee" onClick={() => edit(e)} className="p-1 text-slate-500 hover:text-blue-600">
+                <button title="Edit employee" onClick={() => edit(employee)} className="p-1 text-slate-500 hover:text-blue-600">
                   <Pencil size={16} />
                 </button>
-                <button title="Delete employee" onClick={() => del(e.id)} className="p-1 text-slate-500 hover:text-red-600">
+                <button title="Delete employee" onClick={() => del(employee.id)} className="p-1 text-slate-500 hover:text-red-600">
                   <Trash2 size={16} />
                 </button>
               </Td>

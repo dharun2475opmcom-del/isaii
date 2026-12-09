@@ -10,7 +10,10 @@ os.environ["WORKBALANCE_DISABLE_DOTENV"] = "1"
 os.environ["SMTP_HOST"] = ""
 
 from agent import AgentError, WorkBalanceAgent
+import auth
 from database import Database
+import email_service
+from test_fixtures import seed_sample_workload
 import main
 
 
@@ -18,6 +21,7 @@ def test_sqlite_persistence_and_auto_assign():
     with tempfile.TemporaryDirectory() as tmp:
         db_file = os.path.join(tmp, "test_wb.db")
         ag = WorkBalanceAgent(db_path=db_file)
+        seed_sample_workload(ag)
 
         # 1) Add an unassigned Go task
         t_go = ag.add_task(
@@ -177,6 +181,17 @@ def test_project_scoped_work_and_progress():
     ag.close()
 
 
+def test_new_agent_starts_without_demo_workload():
+    ag = WorkBalanceAgent()
+    try:
+        assert ag.employees == []
+        assert ag.projects == []
+        assert ag.tasks == []
+        assert ag.analyze()["summary"]["employees"] == 0
+    finally:
+        ag.close()
+
+
 def test_existing_database_migration_links_legacy_tasks():
     with tempfile.TemporaryDirectory() as tmp:
         db_file = os.path.join(tmp, "legacy.db")
@@ -207,35 +222,137 @@ def test_existing_database_migration_links_legacy_tasks():
         db.close()
 
 
+def test_demo_data_migration_preserves_custom_workload():
+    with tempfile.TemporaryDirectory() as tmp:
+        db_file = os.path.join(tmp, "demo_migration.db")
+        ag = WorkBalanceAgent(db_path=db_file)
+        seed_sample_workload(ag)
+        custom_employee = ag.db.insert_employee(
+            {
+                "id": "e-custom",
+                "name": "Custom Employee",
+                "email": "custom@example.test",
+                "role": "Engineer",
+                "department": "Engineering",
+                "experience": "Mid",
+                "skills": ["Python"],
+                "capacity": 40,
+                "other_hours": 0,
+            }
+        )
+        custom_project = ag.add_project(
+            {"name": "Custom Project", "status": "active"}
+        )
+        ag.add_task(
+            {
+                "name": "Custom Task",
+                "skill": "Python",
+                "project_id": custom_project["id"],
+                "hours": 4,
+                "assignee": custom_employee["id"],
+                "deadline_days": 3,
+                "priority": "Medium",
+            }
+        )
+        with ag.db._conn:
+            ag.db._conn.execute("DELETE FROM schema_migrations WHERE version = 4")
+        ag.close()
+
+        migrated = Database(db_file)
+        try:
+            assert migrated.get_employee("e-custom") is not None
+            assert migrated.get_employee("e1") is None
+            assert migrated.get_task("t1") is None
+            assert any(task["name"] == "Custom Task" for task in migrated.get_tasks())
+            assert migrated.get_project("pr1") is None
+            assert migrated.get_project(custom_project["id"]) is not None
+        finally:
+            migrated.close()
+
+
+def test_empty_migrated_placeholder_project_is_removed():
+    with tempfile.TemporaryDirectory() as tmp:
+        db_file = os.path.join(tmp, "placeholder_migration.db")
+        db = Database(db_file)
+        db.insert_project(
+            {
+                "id": "pr-migrated",
+                "name": "Existing Work",
+                "client": "",
+                "description": "Migrated tasks from the previous version.",
+                "status": "active",
+            }
+        )
+        with db._conn:
+            db._conn.execute("DELETE FROM schema_migrations WHERE version = 5")
+        db.close()
+
+        migrated = Database(db_file)
+        try:
+            assert migrated.get_project("pr-migrated") is None
+        finally:
+            migrated.close()
+
+
 def test_api_handlers():
     with tempfile.TemporaryDirectory() as tmp:
         db_file = os.path.join(tmp, "api_wb.db")
         main.agent.close()
         main.agent = WorkBalanceAgent(db_path=db_file)
+        seed_sample_workload(main.agent)
+        db = main.agent.db
+        admin_user = db.insert_user(
+            {
+                "id": db.next_id("u"),
+                "full_name": "Test Admin",
+                "email": "admin@workbalance.io",
+                "password_hash": auth.hash_password("Admin@1234"),
+                "role": "admin",
+                "department": "Administration",
+                "job_title": "Admin",
+                "employee_code": None,
+                "employee_id": None,
+                "is_active": True,
+                "created_at": "2026-01-01T00:00:00",
+                "updated_at": "2026-01-01T00:00:00",
+                "last_login_at": None,
+            }
+        )
 
         h = main.health()
         assert h["status"] == "ok"
         assert h["database"] == "sqlite"
 
-        created_project = main.add_project(main.ProjectIn(name="Rust Migration", client="Internal"))
+        created_project = main.add_project(main.ProjectIn(name="Rust Migration", client="Internal"), current_user=admin_user, db=db)
         assert created_project["status"] == "active"
 
-        body = main.add_employee(
-            main.EmployeeIn(
-                name="Sneha",
-                email="sneha@workbalance.io",
-                role="ML Engineer",
-                department="Data & AI",
-                experience="Senior",
-                skills=["ML", "Python"],
-                capacity=40,
-                other_hours=0,
-                auto_assign=True,
+        with patch("email_service.send_email_message", wraps=email_service.send_email_message) as send_mock:
+            body = main.add_employee(
+                main.EmployeeIn(
+                    name="Sneha",
+                    email="sneha@workbalance.io",
+                    role="ML Engineer",
+                    department="Data & AI",
+                    experience="Senior",
+                    skills=["ML", "Python"],
+                    capacity=40,
+                    other_hours=0,
+                    auto_assign=True,
+                ),
+                current_user=admin_user,
+                db=db,
             )
-        )
         assert body["name"] == "Sneha"
         assert body["auto_assignment"]["assigned_count"] >= 1
         assert any(m["task"] == "ML Integration" for m in body["auto_assignment"]["moves"])
+        assert auth.check_password_strength(body["login_credentials"]["temporary_password"])[0]
+        assert body["credential_email"]["status"] == "simulated"
+        credential_email_call = send_mock.call_args_list[0]
+        assert credential_email_call.args[0] == "sneha@workbalance.io"
+        assert "Temporary password: " + body["login_credentials"]["temporary_password"] in credential_email_call.args[2]
+        linked_user = db.get_user_by_email("sneha@workbalance.io")
+        assert linked_user["employee_id"] == body["id"]
+        assert linked_user["must_change_password"] is True
 
         # Add an unassigned Rust task, then trigger manual auto-assign for a new Rust employee
         new_emp = main.add_employee(
@@ -249,7 +366,9 @@ def test_api_handlers():
                 capacity=40,
                 other_hours=0,
                 auto_assign=True,
-            )
+            ),
+            current_user=admin_user,
+            db=db,
         )
         assert new_emp["auto_assignment"]["assigned_count"] == 0
 
@@ -263,19 +382,21 @@ def test_api_handlers():
                 deadline_days=4,
                 priority="High",
                 auto_assign=True,
-            )
+            ),
+            current_user=admin_user,
+            db=db,
         )
-        rust_task = next(t for t in main.state()["tasks"] if t["name"] == "Rust Worker")
+        rust_task = next(t for t in main.state(current_user=admin_user, db=db)["tasks"] if t["name"] == "Rust Worker")
         assert rust_task["assignee"] == new_emp["id"]
 
-        hist = main.get_history()
+        hist = main.get_history(current_user=admin_user, db=db)
         assert len(hist) >= 2
         assert hist[0]["decision"] == "auto_assigned"
 
-        fb = main.feedback()
+        fb = main.feedback(current_user=admin_user, db=db)
         assert len(fb["history"]) >= 2
 
-        em_resp = main.emails()
+        em_resp = main.emails(current_user=admin_user, db=db)
         assert em_resp["smtp_configured"] is False
         assert len(em_resp["emails"]) >= 2
         assert any(e["recipient_email"] == "sneha@workbalance.io" for e in em_resp["emails"])
@@ -298,22 +419,26 @@ def test_api_handlers():
                     deadline_days=3,
                     priority="High",
                     auto_assign=True,
-                )
+                ),
+                current_user=admin_user,
+                db=db,
             )
             assert smtp_inst.send_message.called
-            assert main.emails()["emails"][0]["status"] == "sent"
-            assert main.emails()["emails"][0]["recipient_email"] == "karan@workbalance.io"
+            assert main.emails(current_user=admin_user, db=db)["emails"][0]["status"] == "sent"
+            assert main.emails(current_user=admin_user, db=db)["emails"][0]["recipient_email"] == "karan@workbalance.io"
             # Resend previously simulated emails for Sneha now that SMTP is configured
-            resend_res = main.resend_pending_emails()
+            resend_res = main.resend_pending_emails(current_user=admin_user)
             assert resend_res["attempted"] >= 1
             assert resend_res["sent"] == resend_res["attempted"]
         os.environ["SMTP_HOST"] = ""
 
-        main.reset()
-        st = main.state()
-        assert len(st["employees"]) == 4
-        assert len(st["projects"]) == 1
-        assert len(main.emails()["emails"]) == 0
+        main.reset(current_user=admin_user, db=db)
+        st = main.state(current_user=admin_user, db=db)
+        assert st["employees"] == []
+        assert st["projects"] == []
+        assert st["tasks"] == []
+        assert db.get_user(admin_user["id"]) is not None
+        assert len(main.emails(current_user=admin_user, db=db)["emails"]) == 0
         main.agent.close()
 
 

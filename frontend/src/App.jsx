@@ -1,86 +1,265 @@
 import React, { useEffect, useState } from "react";
-import { LayoutDashboard, Users, ListChecks, Bot, LineChart, Mail, Scale, RotateCcw, Briefcase, ChevronRight } from "lucide-react";
+import {
+  Award,
+  Bell,
+  Bot,
+  Briefcase,
+  Calendar,
+  ChevronRight,
+  FileBarChart,
+  Gauge,
+  LayoutDashboard,
+  ListChecks,
+  LogOut,
+  MessageSquare,
+  Settings,
+  ShieldCheck,
+  Sparkles,
+  User,
+  Users,
+} from "lucide-react";
 import { api } from "./api";
-import { Badge } from "./components.jsx";
-import Dashboard from "./pages/Dashboard.jsx";
-import Employees from "./pages/Employees.jsx";
-import Tasks from "./pages/Tasks.jsx";
+import { useAuth } from "./auth/AuthContext.jsx";
+import ProtectedRoute from "./auth/ProtectedRoute.jsx";
+import { Badge, Loading } from "./components.jsx";
 import Agent from "./pages/Agent.jsx";
-import Feedback from "./pages/Feedback.jsx";
+import Dashboard from "./pages/Dashboard.jsx";
 import Emails from "./pages/Emails.jsx";
+import EmployeePortal from "./pages/EmployeePortal.jsx";
+import Employees from "./pages/Employees.jsx";
+import Feedback from "./pages/Feedback.jsx";
+import FirstLoginPassword from "./pages/FirstLoginPassword.jsx";
+import Login from "./pages/Login.jsx";
+import ManagerEmployees from "./pages/ManagerEmployees.jsx";
 import Projects from "./pages/Projects.jsx";
+import { AdminReports, AdminSettings, ManagerIntelligence, TeamsOverview } from "./pages/RoleViews.jsx";
+import Tasks from "./pages/Tasks.jsx";
+import UserManagement from "./pages/UserManagement.jsx";
 
-const NAV = [
-  ["dashboard", "Dashboard", LayoutDashboard], ["projects", "Projects", Briefcase], ["employees", "Employees", Users], ["tasks", "Tasks", ListChecks],
-  ["agent", "AI Agent", Bot], ["emails", "Emails", Mail], ["feedback", "Feedback", LineChart],
-];
+const ROLE_NAV = {
+  admin: [
+    ["dashboard", "Dashboard", LayoutDashboard],
+    ["users", "User Management", ShieldCheck],
+    ["projects", "Projects", Briefcase],
+    ["teams", "Teams", Users],
+    ["employees", "Employees", User],
+    ["tasks", "Tasks", ListChecks],
+    ["reports", "Reports", FileBarChart],
+    ["settings", "Settings", Settings],
+  ],
+  manager: [
+    ["dashboard", "Dashboard", LayoutDashboard],
+    ["projects", "My Projects", Briefcase],
+    ["teams", "Team Workload", Users],
+    ["employees", "Employee Management", User],
+    ["tasks", "Tasks", ListChecks],
+    ["intelligence", "WorkBalance Intelligence", Sparkles],
+    ["agent", "AI Agent Decisions", Bot],
+    ["reports", "Reports", FileBarChart],
+  ],
+  employee: [
+    ["my-dashboard", "My Dashboard", LayoutDashboard],
+    ["my-profile", "My Work Profile", User],
+    ["my-tasks", "My Tasks", ListChecks],
+    ["my-schedule", "My Schedule", Calendar],
+    ["my-workload", "My Workload", Gauge],
+    ["my-skills", "My Skills & Growth", Award],
+    ["feedback-support", "Feedback & Support", MessageSquare],
+    ["notifications", "Notifications", Bell],
+  ],
+};
+
+const DEFAULT_PAGE = {
+  admin: "dashboard",
+  manager: "dashboard",
+  employee: "my-dashboard",
+};
+
+const EXTRA_LABELS = {
+  agent: "AI Agent",
+  emails: "Emails",
+};
 
 export default function App() {
+  const { user, loading, logout } = useAuth();
   const [page, setPage] = useState("dashboard");
   const [health, setHealth] = useState(null);
-  const [tick, setTick] = useState(0); // bump to force pages to reload data
+  const [tick, setTick] = useState(0);
+
   const refresh = () => setTick((t) => t + 1);
 
-  useEffect(() => { api.get("/health").then((r) => setHealth(r.data)).catch(() => setHealth({ status: "down" })); }, []);
+  useEffect(() => {
+    if (user) {
+      setPage(DEFAULT_PAGE[user.role] || "dashboard");
+    }
+  }, [user?.id, user?.role]);
 
-  const reset = async () => {
-    if (!confirm("Reset all data to the sample dataset?")) return;
-    await api.post("/reset");
-    refresh();
+  useEffect(() => {
+    api.get("/health").then((r) => setHealth(r.data)).catch(() => setHealth({ status: "down" }));
+  }, [tick]);
+
+  if (loading) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-slate-50">
+        <Loading text="Loading WorkBalance session..." />
+      </div>
+    );
+  }
+
+  if (!user) {
+    return <Login />;
+  }
+  if (user.must_change_password) {
+    return <FirstLoginPassword />;
+  }
+
+  const navItems = ROLE_NAV[user.role] || [];
+  const pageName =
+    navItems.find(([id]) => id === page)?.[1] ||
+    EXTRA_LABELS[page] ||
+    navItems[0]?.[1] ||
+    "Dashboard";
+  const home = DEFAULT_PAGE[user.role] || "dashboard";
+  const roleBadgeTone = { admin: "red", manager: "blue", employee: "green" }[user.role] || "gray";
+
+  const renderPage = () => {
+    if (user.role === "admin") {
+      switch (page) {
+        case "dashboard":
+          return <Dashboard go={setPage} tick={tick} refresh={refresh} />;
+        case "users":
+          return (
+            <ProtectedRoute allowedRoles={["admin"]} onUnauthorizedRedirect={() => setPage(home)}>
+              <UserManagement tick={tick} refresh={refresh} />
+            </ProtectedRoute>
+          );
+        case "projects":
+          return <Projects go={setPage} tick={tick} refresh={refresh} />;
+        case "teams":
+          return <TeamsOverview tick={tick} title="Company Teams & Departments" subtitle="Workload distribution across all departments and teams." />;
+        case "employees":
+          return <Employees go={setPage} tick={tick} refresh={refresh} />;
+        case "tasks":
+          return <Tasks go={setPage} tick={tick} refresh={refresh} />;
+        case "reports":
+          return <AdminReports go={setPage} tick={tick} />;
+        case "settings":
+          return <AdminSettings go={setPage} refresh={refresh} />;
+        case "agent":
+          return <Agent go={setPage} tick={tick} refresh={refresh} />;
+        case "emails":
+          return <Emails go={setPage} tick={tick} refresh={refresh} />;
+        default:
+          return <Dashboard go={setPage} tick={tick} refresh={refresh} />;
+      }
+    }
+
+    if (user.role === "manager") {
+      switch (page) {
+        case "dashboard":
+          return <Dashboard go={setPage} tick={tick} refresh={refresh} />;
+        case "projects":
+          return <Projects go={setPage} tick={tick} refresh={refresh} />;
+        case "teams":
+          return <TeamsOverview tick={tick} title="Teams & Employees" subtitle="Employees belonging to your authorized projects and department." />;
+        case "employees":
+          return <ManagerEmployees tick={tick} refresh={refresh} />;
+        case "tasks":
+          return <Tasks go={setPage} tick={tick} refresh={refresh} />;
+        case "intelligence":
+          return <ManagerIntelligence go={setPage} tick={tick} />;
+        case "agent":
+          return <Agent go={setPage} tick={tick} refresh={refresh} />;
+        case "reports":
+          return <Feedback tick={tick} />;
+        default:
+          return <Dashboard go={setPage} tick={tick} refresh={refresh} />;
+      }
+    }
+
+    // Employee role
+    if (page === "notifications") {
+      return <Emails go={setPage} tick={tick} refresh={refresh} />;
+    }
+    return <EmployeePortal section={page} go={setPage} tick={tick} refresh={refresh} />;
   };
-  const props = { go: setPage, tick, refresh };
-  const pageName = NAV.find(([id]) => id === page)?.[1] || "Dashboard";
 
   return (
     <div className="min-h-screen bg-slate-50 text-slate-800 md:flex">
-      <aside className="bg-slate-950 text-slate-200 md:fixed md:inset-y-0 md:flex md:w-64 md:flex-col">
-        <div className="flex items-center gap-3 px-5 py-5">
-          <div className="rounded-xl bg-gradient-to-br from-blue-400 to-indigo-600 p-2.5 shadow-lg shadow-blue-950/40"><Scale size={20} className="text-white" /></div>
-          <div><p className="text-lg font-bold leading-tight tracking-tight text-white">WorkBalance</p><p className="mt-0.5 text-[11px] text-slate-400">AI workforce optimization</p></div>
-        </div>
-        <div className="hidden px-5 pb-3 pt-5 text-[10px] font-bold uppercase tracking-[0.18em] text-slate-500 md:block">Workspace</div>
-        <nav aria-label="Main navigation" className="flex gap-2 overflow-x-auto px-4 pb-4 md:block md:flex-1 md:space-y-1.5 md:px-3">
-          {NAV.map(([id, label, Icon]) => (
-            <button key={id} onClick={() => setPage(id)} aria-current={page === id ? "page" : undefined}
-              className={`group flex w-auto shrink-0 items-center gap-3 rounded-xl px-3.5 py-2.5 text-sm font-medium transition-colors md:w-full ${page === id ? "bg-blue-500/15 text-blue-200 ring-1 ring-inset ring-blue-400/20" : "text-slate-400 hover:bg-white/5 hover:text-white"}`}>
-              <Icon size={18} className={page === id ? "text-blue-300" : "text-slate-500 group-hover:text-slate-300"} /> {label}
-              {page === id && <ChevronRight size={15} className="ml-auto hidden text-blue-300 md:block" />}
-            </button>
-          ))}
-        </nav>
-        <div className="hidden border-t border-white/10 px-4 py-5 md:block">
-          <p className="mb-3 px-1 text-[10px] font-bold uppercase tracking-[0.18em] text-slate-500">System status</p>
-          <div className="space-y-2 rounded-xl bg-white/[0.04] p-3 text-xs">
-            <div className="flex items-center justify-between text-slate-400"><span>API</span><Badge tone={health?.status === "ok" ? "green" : health?.status === "down" ? "red" : "gray"}>{health?.status === "ok" ? "online" : health?.status === "down" ? "offline" : "checking"}</Badge></div>
-            <div className="flex items-center justify-between text-slate-400"><span>AI explanation</span><Badge tone={health?.gemini_configured ? "green" : "amber"}>{health?.status === "ok" ? health.gemini_configured ? "Gemini" : "fallback" : "—"}</Badge></div>
-            <div className="flex items-center justify-between text-slate-400"><span>Email</span><Badge tone={health?.smtp_configured ? "green" : "amber"}>{health?.status === "ok" ? health.smtp_configured ? "SMTP live" : "outbox" : "—"}</Badge></div>
+      <aside className="flex w-full flex-col justify-between border-b border-slate-200 bg-white p-4 md:min-h-screen md:w-64 md:border-b-0 md:border-r">
+        <div>
+          <div className="flex items-center gap-2.5 px-2 py-3">
+            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-blue-600 font-bold text-white shadow-md shadow-blue-500/20">
+              WB
+            </div>
+            <div>
+              <div className="font-bold leading-tight text-slate-900">WorkBalance</div>
+              <div className="text-xs text-slate-500 capitalize">{user.role} Workspace</div>
+            </div>
           </div>
-          <button onClick={reset} className="mt-4 flex w-full items-center gap-2 rounded-lg px-2 py-2 text-xs font-medium text-slate-500 transition hover:bg-white/5 hover:text-slate-200"><RotateCcw size={14} /> Reset sample data</button>
+
+          <nav className="mt-6 space-y-1">
+            {navItems.map(([id, label, Icon]) => {
+              const active = page === id;
+              return (
+                <button
+                  key={id}
+                  onClick={() => setPage(id)}
+                  className={
+                    "flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-sm font-medium transition-colors " +
+                    (active ? "bg-blue-50 text-blue-700" : "text-slate-600 hover:bg-slate-100 hover:text-slate-900")
+                  }
+                >
+                  <Icon size={18} className={active ? "text-blue-600" : "text-slate-400"} />
+                  <span>{label}</span>
+                </button>
+              );
+            })}
+          </nav>
+        </div>
+
+        <div className="mt-8 space-y-3 border-t border-slate-100 pt-4">
+          <div className="rounded-xl bg-slate-50 p-3">
+            <div className="flex items-center justify-between gap-2">
+              <p className="truncate text-xs font-bold text-slate-800">{user.full_name}</p>
+              <Badge tone={roleBadgeTone}>{user.role}</Badge>
+            </div>
+            <p className="mt-0.5 truncate text-[11px] text-slate-500">{user.email}</p>
+          </div>
+
+          <div className="flex items-center justify-between px-2 text-xs text-slate-500">
+            <span>API Status</span>
+            <span className={"flex items-center gap-1.5 font-medium " + (health?.status === "ok" ? "text-emerald-600" : "text-amber-600")}>
+              <span className={"h-2 w-2 rounded-full " + (health?.status === "ok" ? "bg-emerald-500 animate-pulse" : "bg-amber-500")} />
+              {health?.status === "ok" ? "Connected" : "Offline"}
+            </span>
+          </div>
+
+          <button
+            onClick={logout}
+            className="flex w-full items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 shadow-sm transition-colors hover:bg-red-50 hover:text-red-700"
+          >
+            <LogOut size={14} />
+            <span>Sign out</span>
+          </button>
         </div>
       </aside>
-      <div className="min-w-0 flex-1 md:ml-64">
-        <header className="sticky top-0 z-20 border-b border-slate-200/80 bg-white/85 backdrop-blur-xl">
-          <div className="mx-auto flex h-14 max-w-[1600px] items-center justify-between px-4 sm:px-6 lg:px-8">
-            <div className="flex items-center gap-2 text-sm">
-              <span className="font-medium text-slate-400">Workspace</span><ChevronRight size={14} className="text-slate-300" />
-              <span className="font-semibold text-slate-800">{pageName}</span>
-            </div>
-            <div className="flex items-center gap-2 text-xs font-medium text-slate-500">
-              <span className={`h-2 w-2 rounded-full ${health?.status === "ok" ? "bg-emerald-500" : health?.status === "down" ? "bg-red-500" : "bg-amber-400"}`} />
-              {health?.status === "ok" ? "System operational" : health?.status === "down" ? "API offline" : "Connecting"}
-            </div>
+
+      <main className="mx-auto max-w-7xl flex-1 p-6 md:p-8">
+        <header className="mb-6 flex flex-wrap items-center justify-between gap-4 border-b border-slate-200 pb-4">
+          <div className="flex items-center gap-2 text-sm text-slate-500">
+            <span>WorkBalance</span>
+            <ChevronRight size={14} />
+            <span className="font-semibold text-slate-800">{pageName}</span>
+          </div>
+          <div className="flex items-center gap-2 text-xs text-slate-500">
+            <span>Signed in as</span>
+            <Badge tone={roleBadgeTone}>{user.role}</Badge>
           </div>
         </header>
-        <main className="mx-auto max-w-[1600px] px-4 py-6 sm:px-6 sm:py-8 lg:px-8">
-          {page === "dashboard" && <Dashboard {...props} />}
-          {page === "employees" && <Employees {...props} />}
-          {page === "projects" && <Projects {...props} />}
-          {page === "tasks" && <Tasks {...props} />}
-          {page === "agent" && <Agent {...props} />}
-          {page === "emails" && <Emails {...props} />}
-          {page === "feedback" && <Feedback {...props} />}
-        </main>
-      </div>
+
+        {renderPage()}
+      </main>
     </div>
   );
 }

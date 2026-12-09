@@ -1,4 +1,4 @@
-"""Default sample data used to seed the SQLite database on first run or reset.
+"""Deterministic workload data for tests and the optional flow check only.
 'other_hours' = non-reassignable commitments (meetings, support, ...) so that
 assigned = other_hours + hours of assigned tasks matches the brief:
 Arun 50h, Bala 30h, Kavi 20h, Divya 35h."""
@@ -77,5 +77,29 @@ SAMPLE_TASKS = [
 ]
 
 
-def fresh():
-    return copy.deepcopy(SAMPLE_EMPLOYEES), copy.deepcopy(SAMPLE_PROJECTS), copy.deepcopy(SAMPLE_TASKS)
+def seed_sample_workload(agent):
+    employees = copy.deepcopy(SAMPLE_EMPLOYEES)
+    projects = copy.deepcopy(SAMPLE_PROJECTS)
+    tasks = copy.deepcopy(SAMPLE_TASKS)
+    agent.db.reset_seed(
+        employees,
+        projects,
+        tasks,
+        {"e": len(employees), "pr": len(projects), "t": len(tasks), "d": 0, "p": 0, "m": 0},
+    )
+    seq = agent.db.get_meta("seq", {})
+    agent.db.set_meta(
+        "seq",
+        {**seq, "e": len(employees), "pr": len(projects), "t": len(tasks)},
+    )
+    analysis = agent.analyze()
+    agent.db.set_meta(
+        "baseline",
+        {
+            "summary": analysis["summary"],
+            "utilization": [
+                {"name": row["name"], "utilization": row["utilization"]}
+                for row in analysis["employees"]
+            ],
+        },
+    )

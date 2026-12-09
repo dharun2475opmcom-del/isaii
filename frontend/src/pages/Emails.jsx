@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { CheckCircle2, Mail, RefreshCw, Send, Settings } from "lucide-react";
 import { api, errText } from "../api";
+import { useAuth } from "../auth/AuthContext.jsx";
 import { Alert, Badge, Btn, Card, Field, Loading, Table, Td, inputCls } from "../components.jsx";
 
 const statusTone = {
@@ -16,6 +17,8 @@ const PRESETS = {
 };
 
 export default function Emails({ tick, refresh }) {
+  const { user } = useAuth();
+  const isAdmin = user?.role === "admin";
   const [data, setData] = useState(null);
   const [selected, setSelected] = useState(null);
   const [err, setErr] = useState("");
@@ -46,7 +49,7 @@ export default function Emails({ tick, refresh }) {
             use_tls: r.data.smtp.use_tls ?? true,
           }));
         }
-        if (!r.data.smtp_configured) setShowSmtp(true);
+        if (isAdmin && !r.data.smtp_configured) setShowSmtp(true);
         if (r.data.emails.length > 0) {
           setSelected((prev) => r.data.emails.find((x) => x.id === prev?.id) || r.data.emails[0]);
         }
@@ -131,20 +134,22 @@ export default function Emails({ tick, refresh }) {
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <Badge tone={data.smtp_configured ? "green" : "amber"}>
-            {data.smtp_configured ? `SMTP live (${data.smtp?.host})` : "Outbox mode (SMTP not configured)"}
+            {data.smtp_configured ? `SMTP live${data.smtp?.host ? ` (${data.smtp.host})` : ""}` : "Outbox mode (SMTP not configured)"}
           </Badge>
-          {pendingCount > 0 && (
+          {isAdmin && pendingCount > 0 && (
             <Btn variant="green" disabled={busy || !data.smtp_configured} onClick={resendPending}>
               <Send size={15} /> Send {pendingCount} Queued
             </Btn>
           )}
-          <Btn variant="ghost" onClick={() => setShowSmtp(!showSmtp)}>
-            <Settings size={15} /> {showSmtp ? "Hide SMTP Settings" : "SMTP Settings"}
-          </Btn>
+          {isAdmin && (
+            <Btn variant="ghost" onClick={() => setShowSmtp(!showSmtp)}>
+              <Settings size={15} /> {showSmtp ? "Hide SMTP Settings" : "SMTP Settings"}
+            </Btn>
+          )}
         </div>
       </div>
 
-      {!data.smtp_configured && (
+      {isAdmin && !data.smtp_configured && (
         <Alert tone="amber">
           <b>Why emails aren&apos;t in your inbox yet:</b> No SMTP server is configured in <code>backend\.env</code>, so notifications are saved locally with status <b>simulated</b>. Enter your SMTP details below (for Gmail, use a 16-character Google App Password) and click <b>Send Queued</b>.
         </Alert>
@@ -156,7 +161,7 @@ export default function Emails({ tick, refresh }) {
         </Alert>
       )}
 
-      {showSmtp && (
+      {isAdmin && showSmtp && (
         <Card
           title="SMTP Delivery Settings (saved to backend/.env)"
           action={
@@ -237,7 +242,7 @@ export default function Emails({ tick, refresh }) {
                     <Badge tone={statusTone[em.status] || "gray"}>{em.status}</Badge>
                   </Td>
                   <Td className="whitespace-nowrap">
-                    {em.status !== "sent" && (
+                    {isAdmin && em.status !== "sent" && (
                       <button
                         title="Resend email"
                         disabled={busy}

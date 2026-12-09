@@ -1,11 +1,15 @@
 import React, { useEffect, useState } from "react";
 import { Pencil, Plus, Trash2 } from "lucide-react";
 import { api, errText } from "../api";
+import { useAuth } from "../auth/AuthContext.jsx";
 import { Alert, Badge, Btn, Card, Field, Loading, inputCls } from "../components.jsx";
 
 const empty = { name: "", client: "", description: "", start_date: "", due_date: "", status: "active" };
 
 export default function Projects({ tick, refresh }) {
+  const { user } = useAuth();
+  const isAdmin = user?.role === "admin";
+  const isManager = user?.role === "manager";
   const [data, setData] = useState(null);
   const [form, setForm] = useState(empty);
   const [editing, setEditing] = useState(null);
@@ -57,6 +61,7 @@ export default function Projects({ tick, refresh }) {
       </div>
       {err && <Alert>{err}</Alert>}
 
+      {(isAdmin || (isManager && editing)) && (
       <Card title={editing ? "Edit project" : "Add project"}>
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
           <Field label="Project name *"><input className={inputCls} value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder="e.g. Customer Portal" /></Field>
@@ -76,6 +81,7 @@ export default function Projects({ tick, refresh }) {
         </div>
         <p className="mt-3 text-xs text-slate-500">Projects with pending tasks can’t be marked completed or deleted.</p>
       </Card>
+      )}
 
       <div className="grid gap-4 xl:grid-cols-2">
         {data.projects.map((project) => {
@@ -107,8 +113,8 @@ export default function Projects({ tick, refresh }) {
                 </ul>
               )}
               <div className="mt-3 flex justify-end gap-2">
-                <button title="Edit project" onClick={() => edit(project)} className="p-1 text-slate-500 hover:text-blue-600"><Pencil size={16} /></button>
-                <button title="Delete project" onClick={() => remove(project)} disabled={project.total_tasks > 0} className="p-1 text-slate-500 hover:text-red-600 disabled:opacity-30"><Trash2 size={16} /></button>
+                {(isAdmin || isManager) && <button title="Edit project" onClick={() => edit(project)} className="p-1 text-slate-500 hover:text-blue-600"><Pencil size={16} /></button>}
+                {isAdmin && <button title="Delete project" onClick={() => remove(project)} disabled={project.total_tasks > 0} className="p-1 text-slate-500 hover:text-red-600 disabled:opacity-30"><Trash2 size={16} /></button>}
               </div>
             </Card>
           );

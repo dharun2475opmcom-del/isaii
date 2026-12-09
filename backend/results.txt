@@ -1,0 +1,10 @@
+﻿D:\workbalance\.venv\Scripts\python.exe : did not find executable at 
+'C:\Users\DHARUN\AppData\Local\Programs\Python\Python313\python.exe': Access is denied.
+At line:2 char:83
++ ... ess Bypass; D:\workbalance\.venv\Scripts\python.exe -c "import sqlite ...
++                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (did not find ex...cess is denied.:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+
+

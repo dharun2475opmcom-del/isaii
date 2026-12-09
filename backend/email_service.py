@@ -111,6 +111,25 @@ def compose_task_assignment_email(employee: dict, task: dict, reason: str = "", 
     return subject, "\n".join(lines)
 
 
+def compose_employee_credentials_email(employee: dict, email: str, temporary_password: str):
+    subject = "[WorkBalance] Your employee account is ready"
+    body = "\n".join(
+        [
+            f"Hi {employee['name']},",
+            "",
+            "Your WorkBalance employee account has been created.",
+            "",
+            f"Email: {email}",
+            f"Temporary password: {temporary_password}",
+            "",
+            "Sign in to WorkBalance with these credentials. You will be asked to set a new password at your first sign-in.",
+            "",
+            "— WorkBalance",
+        ]
+    )
+    return subject, body
+
+
 def send_email_message(recipient: str, subject: str, body: str) -> dict:
     recipient = (recipient or "").strip()
     if not recipient:
@@ -183,3 +202,8 @@ def send_task_assignment_email(employee: dict, task: dict, reason: str = "", ass
     recipient = (employee.get("email") or "").strip()
     subject, body = compose_task_assignment_email(employee, task, reason=reason, assigned_by=assigned_by)
     return send_email_message(recipient, subject, body)
+
+
+def send_employee_credentials_email(employee: dict, email: str, temporary_password: str) -> dict:
+    subject, body = compose_employee_credentials_email(employee, email, temporary_password)
+    return send_email_message(email, subject, body)

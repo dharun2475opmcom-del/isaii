@@ -17,8 +17,7 @@ Flow: Analyze Workforce → Detect Risks → Optimize Tasks → Compare Strategi
 
 Tasks must belong to an active project. The agent considers open work across all active projects together; projects marked completed are excluded. A project can only be marked completed after its tasks are done. The Projects page and dashboard show pending/completed task counts and progress.
 
-Sample data note: "Assigned" hours = other commitments (meetings, support…) + assigned task hours, so
-Arun 50h (20 + 30), Bala 30h (22 + 8), Kavi 20h (20 + 0), Divya 35h (29 + 6). Note ML Integration is assigned to Arun, who has no ML skill – the agent flags it.
+New installations start with no employees, projects, or tasks. Add a project, register employees, and create project tasks before running workforce analysis. Deterministic demo fixtures are used only by backend tests.
 
 ## Run on Windows (PowerShell) – two terminals
 
@@ -29,7 +28,7 @@ python -m venv .venv
 .\.venv\Scripts\Activate.ps1          # if blocked: Set-ExecutionPolicy -Scope Process Bypass
 pip install -r requirements.txt
 Copy-Item .env.example .env           # then put your key in .env: GEMINI_API_KEY=...
-python test_flow.py                   # optional: tests the whole agent flow, no server/key needed
+python -m pytest                      # optional: run backend tests
 uvicorn main:app --reload --port 8000
 ```
 Check: http://localhost:8000/api/health and http://localhost:8000/docs
@@ -42,16 +41,13 @@ npm run dev
 ```
 Open http://localhost:5173
 
-## Demo script (2 minutes)
-1. **Projects** – review the active WorkBalance Platform Launch project and its pending/completed work.
-2. **Dashboard** – Arun is at 125% (High), Data Processing is predicted delayed, ML Integration has a skill mismatch.
-3. **AI Agent → Analyze Workforce** – see active project context, risks, matching table, three strategies and the AI explanation.
-4. Select a strategy → **Approve** (or **Modify** → Validate & preview → Apply, or **Reject**). Rule-breaking modifications are blocked by the backend.
-5. **Tasks → ✔** to log real completion data; project progress updates automatically.
-6. Sidebar → *Reset sample data* to demo again.
-
 ## Without a Gemini key
 Everything works; the explanation card shows "Fallback (template)". With a key, set `GEMINI_MODEL` in `.env` if your account uses another model.
 
+The admin settings page can clear workload records while preserving user accounts and audit logs.
+
+## Employee profiles and logins
+Managers can create, update, and delete employee profiles across the organization from **Employee Management**; admins can do the same from **Employees**. Adding an employee creates a linked employee login and emails the generated temporary credentials to the employee. Configure SMTP in `backend/.env` (or the admin email settings) for delivery; the UI reports if delivery is unavailable or fails. The employee must set a new password at first sign-in before accessing the rest of the app. Creating an employee account in **User Management** also creates and links a workload profile automatically. Updating a profile syncs the linked login details, and deleting a profile deactivates the linked account and revokes its refresh sessions. Existing manager project and task permissions remain scoped as before.
+
 ## API summary
-`GET /api/dashboard` · CRUD `/api/projects` · CRUD `/api/tasks` (each task requires an active `project_id`) · `POST /api/agent/run` · `POST /api/agent/preview|approve|modify|reject` · `GET /api/feedback` · CRUD `/api/employees` · `POST /api/reset`
+`GET /api/dashboard` · CRUD `/api/projects` · CRUD `/api/tasks` (each task requires an active `project_id`) · `POST /api/agent/run` · `POST /api/agent/preview|approve|modify|reject` · `GET /api/feedback` · `GET /api/manager/employees` · CRUD `/api/employees` · `POST /api/auth/first-login-password` · `POST /api/reset`

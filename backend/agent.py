@@ -2,7 +2,6 @@
 -> matching -> optimization -> auto-assignment for new employees -> Gemini explanation
 -> manager decision -> assignment update -> result tracking."""
 from datetime import datetime
-import data
 import email_service
 import gemini_service
 from database import DEFAULT_DB_PATH, Database
@@ -35,12 +34,11 @@ class WorkBalanceAgent:
             self.reset()
 
     def reset(self):
-        employees, projects, tasks = data.fresh()
         self.db.reset_seed(
-            employees,
-            projects,
-            tasks,
-            {"e": len(employees), "pr": len(projects), "t": len(tasks), "d": 0, "p": 0, "m": 0},
+            [],
+            [],
+            [],
+            {"e": 0, "pr": 0, "t": 0, "d": 0, "p": 0, "m": 0},
         )
         self.db.set_meta("baseline", _snap(self.analyze()))
 
@@ -65,12 +63,14 @@ class WorkBalanceAgent:
         active_ids = {p["id"] for p in self.projects if p["status"] == "active"}
         return [t for t in self.tasks if t["project_id"] in active_ids]
 
-    def project_overview(self):
+    def project_overview(self, project_ids=None):
         tasks_by_project = {}
         for task in self.tasks:
             tasks_by_project.setdefault(task["project_id"], []).append(task)
         result = []
         for project in self.projects:
+            if project_ids is not None and project["id"] not in project_ids:
+                continue
             tasks = tasks_by_project.get(project["id"], [])
             completed = sum(1 for task in tasks if task["status"] == "done")
             pending = sum(1 for task in tasks if task["status"] != "done")
@@ -203,7 +203,7 @@ class WorkBalanceAgent:
     def delete_employee(self, eid: str):
         if not self.emp(eid):
             raise AgentError("Employee not found", 404)
-        if any(t["assignee"] == eid and t["status"] == "open" for t in self.tasks):
+        if any(t["assignee"] == eid and t["status"] != "done" for t in self.tasks):
             raise AgentError("Employee still has open tasks. Reallocate them first.", 409)
         self.db.delete_employee(eid)
         self.touch()
@@ -312,7 +312,7 @@ class WorkBalanceAgent:
         from risk import has_skill
         load = {e["id"]: e["other_hours"] for e in employees}
         for tk in tasks:
-            if tk.get("status", "open") == "open" and tk.get("assignee") in load:
+            if tk.get("status", "open") != "done" and tk.get("assignee") in load:
                 load[tk["assignee"]] += tk["hours"]
         cands = [
             e for e in employees
@@ -322,7 +322,7 @@ class WorkBalanceAgent:
             return None
         best = min(cands, key=lambda e: (load[e["id"]] + t["hours"]) / max(e["capacity"], 1))
         before = _snap(analyze(employees, tasks))
-        assign = {tk["id"]: tk.get("assignee", "") for tk in tasks if tk.get("status", "open") == "open"}
+        assign = {tk["id"]: tk.get("assignee", "") for tk in tasks if tk.get("status", "open") != "done"}
         assign[tid] = best["id"]
         self.db.set_task_assignees({tid: best["id"]})
         self.touch()
@@ -441,13 +441,23 @@ class WorkBalanceAgent:
         }
 
     # ---- agent modules ----
-    def analyze(self):
-        return analyze(self.employees, self.active_tasks)
+    def analyze(self, project_ids=None, employee_ids=None):
+        employees = self.employees
+        if employee_ids is not None:
+            employees = [e for e in employees if e["id"] in employee_ids]
+        tasks = self.active_tasks
+        if project_ids is not None:
+            tasks = [t for t in tasks if t["project_id"] in project_ids]
+        return analyze(employees, tasks)
 
-    def run(self):
+    def run(self, project_ids=None, employee_ids=None):
         """Full pipeline. Reads database and produces a PENDING proposal; nothing is assigned yet."""
         employees = self.employees
+        if employee_ids is not None:
+            employees = [e for e in employees if e["id"] in employee_ids]
         tasks = self.active_tasks
+        if project_ids is not None:
+            tasks = [t for t in tasks if t["project_id"] in project_ids]
         analysis = analyze(employees, tasks)
         strategies, rec = optimize(employees, tasks)
         explanation, source = gemini_service.explain(analysis, strategies, rec)
@@ -456,8 +466,9 @@ class WorkBalanceAgent:
             "created_at": _now(),
             "status": "pending",
             "version": self.version,
+            "scope_project_ids": sorted(project_ids) if project_ids is not None else None,
             "analysis": analysis,
-            "projects": self.project_overview(),
+            "projects": self.project_overview(project_ids=project_ids),
             "matching": matching(employees, tasks),
             "strategies": strategies,
             "recommended": rec,
@@ -526,11 +537,32 @@ class WorkBalanceAgent:
         return rec
 
     # ---- result tracking ----
+    def update_task_progress(self, tid: str, progress: int, status: str = None, notes: str = None):
+        t = self.task(tid)
+        if not t:
+            raise AgentError("Task not found", 404)
+        if t.get("status") == "done":
+            raise AgentError("Completed tasks cannot be reverted via progress update.", 409)
+        clamped = max(0, min(100, int(progress)))
+        fields = {"progress": clamped}
+        if status in ("open", "in_progress"):
+            fields["status"] = status
+        elif clamped > 0 and t.get("status") == "open":
+            fields["status"] = "in_progress"
+        if notes is not None:
+            fields["notes"] = notes.strip()
+        updated = self.db.update_task(tid, fields)
+        self.touch()
+        return updated
+
     def complete(self, tid, actual_days, actual_hours):
         t = self.task(tid)
         if not t:
             raise AgentError("Task not found", 404)
-        updated = self.db.update_task(tid, {"status": "done", "actual_days": actual_days, "actual_hours": actual_hours})
+        updated = self.db.update_task(
+            tid,
+            {"status": "done", "progress": 100, "actual_days": actual_days, "actual_hours": actual_hours},
+        )
         self.touch()
         return updated
 

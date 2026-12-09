@@ -61,20 +61,21 @@ export default function Agent({ go, tick, refresh }) {
   const [sel, setSel] = useState(null);
   const [modify, setModify] = useState(false);
   const [over, setOver] = useState({});
+  const [note, setNote] = useState("");
   const [prev, setPrev] = useState(null);
   const [result, setResult] = useState(null);
 
   useEffect(() => { api.get("/agent/proposal").then((r) => { setP(r.data); setSel(r.data?.recommended); }).catch((e) => setErr(errText(e))); }, [tick]);
 
   const run = async () => {
-    setBusy(true); setErr(""); setResult(null); setModify(false); setPrev(null); setOver({});
+    setBusy(true); setErr(""); setResult(null); setModify(false); setPrev(null); setOver({}); setNote("");
     try { const r = await api.post("/agent/run"); setP(r.data); setSel(r.data.recommended); } catch (e) { setErr(errText(e)); }
     setBusy(false);
   };
   const decide = async (kind) => {
     setBusy(true); setErr("");
     try {
-      const body = { strategy: sel, overrides: kind === "modify" ? over : {} };
+      const body = { strategy: sel, overrides: kind === "modify" ? over : {}, note };
       const r = await api.post(`/agent/${kind}`, body);
       setResult(r.data); setModify(false);
       const pr = await api.get("/agent/proposal"); setP(pr.data); refresh();
@@ -181,6 +182,17 @@ export default function Agent({ go, tick, refresh }) {
                         </label>
                       );
                     })}
+                  </div>
+                  <div className="mt-3">
+                    <label className="text-xs font-medium text-slate-700">
+                      Reason for modification (required for managers)
+                      <input
+                        className={`${inputCls} mt-1 bg-white`}
+                        value={note}
+                        onChange={(e) => setNote(e.target.value)}
+                        placeholder="e.g. Balancing sprint deadlines across senior engineers"
+                      />
+                    </label>
                   </div>
                   <div className="mt-3 flex gap-2"><Btn variant="ghost" onClick={doPreview}>Validate &amp; preview</Btn><Btn disabled={busy} onClick={() => decide("modify")}>Apply modified plan</Btn></div>
                   {prev && <p className="mt-3 text-sm text-slate-700">Valid. Projected: {prev.metrics.overloaded} overloaded, {prev.metrics.delayed_tasks} delayed, max utilization {prev.metrics.max_utilization}%, {prev.metrics.moves} move(s).</p>}
