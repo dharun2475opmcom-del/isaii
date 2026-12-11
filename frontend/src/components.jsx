@@ -1,7 +1,6 @@
 import React from "react";
 import { Activity, Bell, Briefcase, CalendarDays, Flame, Gauge, HelpCircle, ListChecks, ShieldCheck, Sparkles, Users } from "lucide-react";
 
-<<<<<<< HEAD
 const CARD_ICONS = [
   [/team|employee|people|directory/i, Users], [/task|delay|deadline/i, ListChecks],
   [/risk|burnout|alert/i, Flame], [/capacity|utilization|workload/i, Gauge],
@@ -19,13 +18,6 @@ export const Card = ({ title, action, children, className = "" }) => {
     {(title || action) && (
       <header className="flex min-h-14 items-center justify-between gap-3 border-b border-slate-100 bg-slate-50/50 px-5 py-3">
         <h3 className="flex min-w-0 items-center gap-2.5 text-sm font-semibold tracking-tight text-slate-800"><span className="wb-card-icon"><Icon size={16}/></span><span className="truncate">{title}</span></h3>
-=======
-export const Card = ({ title, action, children, className = "" }) => (
-  <section className={`wb-card overflow-hidden rounded-2xl border border-slate-700/40 bg-slate-900/70 shadow-[0_12px_32px_rgba(0,0,0,0.13)] ${className}`}>
-    {(title || action) && (
-      <header className="flex min-h-14 items-center justify-between gap-3 border-b border-slate-700/40 bg-white/[0.02] px-5 py-3">
-        <h3 className="text-sm font-semibold tracking-tight text-slate-100">{title}</h3>
->>>>>>> 6e8d10e6540a31da1f29c91e569e2a98dc738d7e
         {action}
       </header>
     )}
@@ -36,7 +28,6 @@ export const Card = ({ title, action, children, className = "" }) => (
 
 export const Stat = ({ label, value, sub, tone = "blue", icon: Icon }) => {
   const tones = {
-<<<<<<< HEAD
     blue: "bg-blue-50 text-blue-600 ring-blue-100",
     violet: "bg-violet-50 text-violet-600 ring-violet-100",
     red: "bg-red-50 text-red-600 ring-red-100",
@@ -45,18 +36,9 @@ export const Stat = ({ label, value, sub, tone = "blue", icon: Icon }) => {
   };
   return (
     <div className="wb-stat group relative flex min-w-0 items-start justify-between gap-3 overflow-hidden rounded-2xl border border-slate-200/80 bg-white p-4 shadow-[0_2px_12px_rgba(15,23,42,0.035)] transition duration-200 hover:-translate-y-0.5 hover:shadow-md">
-=======
-    blue: "bg-blue-400/10 text-blue-300 ring-blue-300/20",
-    red: "bg-red-400/10 text-red-300 ring-red-300/20",
-    amber: "bg-amber-400/10 text-amber-300 ring-amber-300/20",
-    green: "bg-emerald-400/10 text-emerald-300 ring-emerald-300/20",
-  };
-  return (
-    <div className="wb-stat group relative flex min-w-0 items-start justify-between gap-3 overflow-hidden rounded-2xl border border-slate-700/40 bg-slate-900/70 p-5 shadow-[0_12px_30px_rgba(0,0,0,0.12)] transition duration-200 hover:-translate-y-0.5 hover:shadow-md">
->>>>>>> 6e8d10e6540a31da1f29c91e569e2a98dc738d7e
       <div className="min-w-0">
         <p className="text-[11px] font-bold uppercase tracking-[0.12em] text-slate-500">{label}</p>
-        <p className="mt-2 text-3xl font-bold tracking-tight text-slate-100">{value}</p>
+        <p className="mt-2 text-3xl font-bold tracking-tight text-slate-900">{value}</p>
         {sub && <p className="mt-1 truncate text-xs text-slate-500">{sub}</p>}
       </div>
       {Icon && <div className={`wb-stat-icon rounded-xl p-3 ring-1 ${tones[tone]}`}><Icon size={20} /></div>}
