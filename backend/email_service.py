@@ -1,9 +1,13 @@
 """Email notification service for WorkBalance.
-Sends real emails via SMTP when configured in backend/.env (or environment),
-or logs them to the database outbox ('simulated') when SMTP is not configured."""
+
+Uses Resend's HTTPS API when RESEND_API_KEY is configured. SMTP remains as
+a fallback for deployments that can reach an SMTP server.
+"""
 from email.message import EmailMessage
 import os
 import smtplib
+
+import httpx
 
 try:
     from dotenv import dotenv_values, load_dotenv
@@ -12,6 +16,7 @@ except ImportError:
     load_dotenv = None
 
 ENV_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), ".env")
+RESEND_API_URL = "https://api.resend.com/emails"
 
 
 def _sync_env():
@@ -23,8 +28,10 @@ def _sync_env():
 
 def configured() -> bool:
     _sync_env()
-    host = os.getenv("SMTP_HOST", "").strip()
-    return bool(host) and not host.lower().startswith("your")
+    resend_ready = bool(os.getenv("RESEND_API_KEY", "").strip())
+    smtp_host = os.getenv("SMTP_HOST", "").strip()
+    smtp_ready = bool(smtp_host) and not smtp_host.lower().startswith("your")
+    return resend_ready or smtp_ready
 
 
 def get_smtp_info() -> dict:
@@ -58,7 +65,6 @@ def save_smtp_settings(
 
     effective_pass = password if password else existing.get("SMTP_PASS", os.getenv("SMTP_PASS", ""))
     effective_from = from_email.strip() or user.strip()
-
     updates = {
         "SMTP_HOST": host.strip(),
         "SMTP_PORT": str(int(port)),
@@ -68,14 +74,12 @@ def save_smtp_settings(
         "SMTP_USE_TLS": "true" if use_tls else "false",
     }
     existing.update(updates)
-    for k, v in updates.items():
-        os.environ[k] = v
+    for key, value in updates.items():
+        os.environ[key] = value
 
     if os.getenv("WORKBALANCE_DISABLE_DOTENV") != "1":
-        lines = [f"{k}={v}" for k, v in existing.items()]
         with open(ENV_PATH, "w", encoding="utf-8") as f:
-            f.write("\n".join(lines) + "\n")
-
+            f.write("\n".join(f"{key}={value}" for key, value in existing.items()) + "\n")
     return get_smtp_info()
 
 
@@ -89,81 +93,104 @@ def compose_task_assignment_email(employee: dict, task: dict, reason: str = "", 
     ]
     if task.get("project_name"):
         lines.append(f"  Project:          {task['project_name']}")
-    lines.extend(
-        [
-            f"  Task:             {task['name']}",
-            f"  Required Skill:   {task['skill']}",
-            f"  Estimated Effort: {task['hours']}h",
-            f"  Deadline:         {task['deadline_days']} day(s)",
-            f"  Priority:         {task['priority']}",
-        ]
-    )
+    lines.extend([
+        f"  Task:             {task['name']}",
+        f"  Required Skill:   {task['skill']}",
+        f"  Estimated Effort: {task['hours']}h",
+        f"  Deadline:         {task['deadline_days']} day(s)",
+        f"  Priority:         {task['priority']}",
+    ])
     if reason:
         lines.append(f"  Reason:           {reason}")
-    lines.extend(
-        [
-            "",
-            "Please review this task in your WorkBalance workspace.",
-            "",
-            "— WorkBalance AI Agent",
-        ]
-    )
+    lines.extend(["", "Please review this task in your WorkBalance workspace.", "", "— WorkBalance AI Agent"])
     return subject, "\n".join(lines)
 
 
 def compose_employee_credentials_email(employee: dict, email: str, temporary_password: str):
     subject = "[WorkBalance] Your employee account is ready"
-    body = "\n".join(
-        [
-            f"Hi {employee['name']},",
-            "",
-            "Your WorkBalance employee account has been created.",
-            "",
-            f"Email: {email}",
-            f"Temporary password: {temporary_password}",
-            "",
-            "Sign in to WorkBalance with these credentials. You will be asked to set a new password at your first sign-in.",
-            "",
-            "— WorkBalance",
-        ]
-    )
+    body = "\n".join([
+        f"Hi {employee['name']},",
+        "",
+        "Your WorkBalance employee account has been created.",
+        "",
+        f"Email: {email}",
+        f"Temporary password: {temporary_password}",
+        "",
+        "Sign in to WorkBalance with these credentials. You will be asked to set a new password at your first sign-in.",
+        "",
+        "— WorkBalance",
+    ])
     return subject, body
+
+
+def _send_with_resend(recipient: str, subject: str, body: str) -> dict:
+    api_key = os.getenv("RESEND_API_KEY", "").strip()
+    sender = os.getenv("RESEND_FROM_EMAIL", "").strip()
+    if not sender:
+        return {
+            "recipient_email": recipient, "subject": subject, "body": body,
+            "status": "failed", "provider": "resend",
+            "error": "RESEND_FROM_EMAIL is missing. Configure a verified sender address in Render.",
+        }
+
+    try:
+        response = httpx.post(
+            RESEND_API_URL,
+            headers={"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"},
+            json={"from": sender, "to": [recipient], "subject": subject, "text": body},
+            timeout=20.0,
+        )
+        response.raise_for_status()
+        data = response.json()
+        return {
+            "recipient_email": recipient, "subject": subject, "body": body,
+            "status": "sent", "provider": "resend", "error": "",
+            "provider_message_id": data.get("id", ""),
+        }
+    except httpx.HTTPStatusError as ex:
+        try:
+            detail = ex.response.json()
+        except ValueError:
+            detail = ex.response.text[:500]
+        return {
+            "recipient_email": recipient, "subject": subject, "body": body,
+            "status": "failed", "provider": "resend",
+            "error": f"Resend API returned HTTP {ex.response.status_code}: {detail}",
+        }
+    except Exception as ex:
+        return {
+            "recipient_email": recipient, "subject": subject, "body": body,
+            "status": "failed", "provider": "resend",
+            "error": f"{type(ex).__name__}: {ex}",
+        }
 
 
 def send_email_message(recipient: str, subject: str, body: str) -> dict:
     recipient = (recipient or "").strip()
     if not recipient:
         return {
-            "recipient_email": "",
-            "subject": subject,
-            "body": body,
-            "status": "skipped",
-            "provider": "outbox",
+            "recipient_email": "", "subject": subject, "body": body,
+            "status": "skipped", "provider": "outbox",
             "error": "No email address registered for this employee.",
         }
 
+    _sync_env()
+    resend_key = os.getenv("RESEND_API_KEY", "").strip()
+    if resend_key:
+        return _send_with_resend(recipient, subject, body)
+
     if not configured():
         return {
-            "recipient_email": recipient,
-            "subject": subject,
-            "body": body,
-            "status": "simulated",
-            "provider": "outbox",
-            "error": "",
+            "recipient_email": recipient, "subject": subject, "body": body,
+            "status": "simulated", "provider": "outbox", "error": "",
         }
 
     info = get_smtp_info()
-    host = info["host"]
-    port = info["port"]
-    user = info["user"]
+    host, port, user = info["host"], info["port"], info["user"]
     password = os.getenv("SMTP_PASS", "").strip()
     sender = info["from_email"] or user or "noreply@workbalance.io"
-    use_tls = info["use_tls"]
-
     msg = EmailMessage()
-    msg["From"] = sender
-    msg["To"] = recipient
-    msg["Subject"] = subject
+    msg["From"], msg["To"], msg["Subject"] = sender, recipient, subject
     msg.set_content(body)
 
     try:
@@ -174,26 +201,19 @@ def send_email_message(recipient: str, subject: str, body: str) -> dict:
                 server.send_message(msg)
         else:
             with smtplib.SMTP(host, port, timeout=15) as server:
-                if use_tls:
+                if info["use_tls"]:
                     server.starttls()
                 if user and password:
                     server.login(user, password)
                 server.send_message(msg)
         return {
-            "recipient_email": recipient,
-            "subject": subject,
-            "body": body,
-            "status": "sent",
-            "provider": "smtp",
-            "error": "",
+            "recipient_email": recipient, "subject": subject, "body": body,
+            "status": "sent", "provider": "smtp", "error": "",
         }
     except Exception as ex:
         return {
-            "recipient_email": recipient,
-            "subject": subject,
-            "body": body,
-            "status": "failed",
-            "provider": "smtp",
+            "recipient_email": recipient, "subject": subject, "body": body,
+            "status": "failed", "provider": "smtp",
             "error": f"{type(ex).__name__}: {ex}",
         }
 
