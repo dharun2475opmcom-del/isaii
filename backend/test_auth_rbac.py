@@ -2,9 +2,9 @@
 from datetime import datetime, timedelta, timezone
 import os
 import tempfile
+import uuid
 
 os.environ["GEMINI_API_KEY"] = ""
-os.environ["WORKBALANCE_DB_PATH"] = ":memory:"
 os.environ["WORKBALANCE_DISABLE_DOTENV"] = "1"
 os.environ["JWT_SECRET_KEY"] = "test-suite-jwt-secret-key-0123456789abcdef"
 
@@ -22,9 +22,9 @@ import main
 @pytest.fixture()
 def env():
     with tempfile.TemporaryDirectory() as tmp:
-        db_path = os.path.join(tmp, "auth_test.db")
+        database_name = f"auth_test_{uuid.uuid4().hex}"
         main.agent.close()
-        new_agent = WorkBalanceAgent(db_path=db_path)
+        new_agent = WorkBalanceAgent(database_name=database_name)
         main.agent = new_agent
         agent_mod.agent = new_agent
         seed_sample_workload(new_agent)
@@ -34,7 +34,7 @@ def env():
             full_name="Root Admin",
             email="admin@workbalance.io",
             password="AdminPassword@1",
-            db_path=db_path,
+            database_name=database_name,
         )
 
         # Create a second project that Manager M1 is NOT authorized on
@@ -120,7 +120,7 @@ def env():
 
                 yield {
                     "client": client,
-                    "db_path": db_path,
+                    "database_name": database_name,
                     "admin_user": admin_user,
                     "mgr_user": mgr_user,
                     "emp1_user": emp1_user,
@@ -395,11 +395,12 @@ def test_manager_employee_provisioning_and_first_login_password_flow(env):
     assert account["role"] == "employee"
     assert account["must_change_password"] is True
     assert auth.verify_password(credentials["temporary_password"], account["password_hash"])
-    audit_details = db._conn.execute(
-        "SELECT details FROM audit_logs WHERE target_id = ?",
-        (created_data["id"],),
-    ).fetchall()
-    assert all(credentials["temporary_password"] not in row["details"] for row in audit_details)
+    audit_details = [
+        row["details"]
+        for row in db.get_audit_logs(limit=500)
+        if row["target_id"] == created_data["id"]
+    ]
+    assert all(credentials["temporary_password"] not in details for details in audit_details)
 
     employee_login = client.post(
         "/api/auth/login",
@@ -472,6 +473,130 @@ def test_manager_employee_provisioning_and_first_login_password_flow(env):
         "/api/auth/login",
         json={"email": "updated.employee@workbalance.io", "password": "NewEmployee@Password2"},
     ).status_code == 403
+
+
+def test_manager_links_existing_unlinked_employee_login(env):
+    client = env["client"]
+    manager_hdr, _, _ = _login_headers(client, "maya@workbalance.io", "ManagerPassword@1")
+    db = main.agent.db
+    email = "existing.unlinked@workbalance.io"
+    password_hash = auth.hash_password("ExistingLogin@Password1")
+    existing_user = db.insert_user(
+        {
+            "id": db.next_id("u"),
+            "full_name": "Existing Login",
+            "email": email,
+            "password_hash": password_hash,
+            "role": "employee",
+            "department": "Original Department",
+            "job_title": "Original Title",
+            "employee_id": None,
+            "is_active": True,
+            "created_at": datetime.now().isoformat(timespec="seconds"),
+            "updated_at": datetime.now().isoformat(timespec="seconds"),
+            "last_login_at": None,
+        }
+    )
+
+    created = client.post(
+        "/api/employees",
+        headers=manager_hdr,
+        json={
+            "name": "Existing Login",
+            "email": email,
+            "role": "AI Engineer",
+            "department": "AI",
+            "experience": "Mid",
+            "skills": ["Full stack"],
+            "capacity": 40,
+            "other_hours": 0,
+            "auto_assign": False,
+        },
+    )
+    assert created.status_code == 200, created.text
+    data = created.json()
+    assert data["login_account_linked"] is True
+    assert data["login_credentials"] is None
+    assert data["credential_email"] is None
+    assert data["email"] == email
+    assert data["name"] == "Existing Login"
+
+    linked_user = db.get_user(existing_user["id"], include_hash=True)
+    assert linked_user["employee_id"] == data["id"]
+    assert linked_user["password_hash"] == password_hash
+    assert linked_user["department"] == "AI"
+    assert linked_user["job_title"] == "AI Engineer"
+    assert auth.verify_password("ExistingLogin@Password1", linked_user["password_hash"])
+
+    employee_login = client.post(
+        "/api/auth/login",
+        json={"email": email, "password": "ExistingLogin@Password1", "portal": "employee"},
+    )
+    assert employee_login.status_code == 200
+    employee_hdr = {"Authorization": f"Bearer {employee_login.json()['access_token']}"}
+    profile = client.get("/api/employee/me", headers=employee_hdr)
+    assert profile.status_code == 200
+    assert profile.json()["id"] == data["id"]
+
+
+def test_manager_reactivates_deactivated_employee_login(env):
+    client = env["client"]
+    manager_hdr, _, _ = _login_headers(client, "maya@workbalance.io", "ManagerPassword@1")
+    db = main.agent.db
+    email = "deactivated.employee@workbalance.io"
+    old_password_hash = auth.hash_password("OldEmployee@Password1")
+    existing_user = db.insert_user(
+        {
+            "id": db.next_id("u"),
+            "full_name": "Returning Employee",
+            "email": email,
+            "password_hash": old_password_hash,
+            "role": "employee",
+            "employee_id": None,
+            "is_active": False,
+            "must_change_password": False,
+            "created_at": datetime.now().isoformat(timespec="seconds"),
+            "updated_at": datetime.now().isoformat(timespec="seconds"),
+            "last_login_at": None,
+        }
+    )
+
+    created = client.post(
+        "/api/employees",
+        headers=manager_hdr,
+        json={
+            "name": "Returning Employee",
+            "email": email,
+            "role": "Engineer",
+            "department": "Engineering",
+            "experience": "Senior",
+            "skills": ["Python"],
+            "capacity": 40,
+            "other_hours": 0,
+            "auto_assign": False,
+        },
+    )
+    assert created.status_code == 200, created.text
+    data = created.json()
+    credentials = data["login_credentials"]
+    assert data["login_account_linked"] is True
+    assert data["login_account_reactivated"] is True
+    assert credentials["must_change_password"] is True
+    assert auth.check_password_strength(credentials["temporary_password"])[0]
+
+    linked_user = db.get_user(existing_user["id"], include_hash=True)
+    assert linked_user["is_active"] is True
+    assert linked_user["must_change_password"] is True
+    assert linked_user["employee_id"] == data["id"]
+    assert linked_user["password_hash"] != old_password_hash
+    assert not auth.verify_password("OldEmployee@Password1", linked_user["password_hash"])
+
+    login = client.post(
+        "/api/auth/login",
+        json={"email": email, "password": credentials["temporary_password"], "portal": "employee"},
+    )
+    assert login.status_code == 200
+    assert login.json()["user"]["must_change_password"] is True
 
 
 def test_employee_permissions_and_isolation(env):

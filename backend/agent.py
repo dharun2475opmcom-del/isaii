@@ -2,9 +2,10 @@
 -> matching -> optimization -> auto-assignment for new employees -> Gemini explanation
 -> manager decision -> assignment update -> result tracking."""
 from datetime import datetime
+import uuid
 import email_service
 import gemini_service
-from database import DEFAULT_DB_PATH, Database
+from database import DEFAULT_DB_NAME, Database
 from optimizer import auto_assign_employee, evaluate, optimize, validate_allocation
 from risk import analyze, matching
 
@@ -27,10 +28,10 @@ def _snap(a):
 
 
 class WorkBalanceAgent:
-    def __init__(self, db_path: str = None):
-        # None -> isolated in-memory DB (useful for unit tests); explicit path -> persistent SQLite DB
-        self.db = Database(db_path if db_path is not None else ":memory:")
-        if db_path is None or self.db.is_empty():
+    def __init__(self, database_name: str = None, client=None):
+        # Unnamed instances use an isolated database, while the app uses DEFAULT_DB_NAME.
+        self.db = Database(database_name or f"workbalance_test_{uuid.uuid4().hex}", client=client)
+        if database_name is None or self.db.is_empty():
             self.reset()
 
     def reset(self):
@@ -356,7 +357,7 @@ class WorkBalanceAgent:
         return rec
 
     def auto_assign_for_employee(self, eid: str, source: str = "manual"):
-        """Agent accesses the SQLite database, analyzes open tasks vs the employee's
+        """Agent accesses the database, analyzes open tasks vs the employee's
         skills and capacity, and automatically assigns matching work to that employee."""
         employees = self.db.get_employees()
         tasks = self.active_tasks
@@ -373,7 +374,7 @@ class WorkBalanceAgent:
             errors = validate_allocation(employees, tasks, plan["assignments"])
             if errors:
                 raise AgentError("Auto-assignment violates skill/capacity rules", 400, errors)
-            # Persist updated task assignments to SQLite database
+            # Persist updated task assignments in the database
             changed = {m["task_id"]: m["to_id"] for m in moves}
             self.db.set_task_assignees(changed)
             self.touch()
@@ -591,4 +592,4 @@ class WorkBalanceAgent:
         }
 
 
-agent = WorkBalanceAgent(DEFAULT_DB_PATH)
+agent = WorkBalanceAgent(DEFAULT_DB_NAME)

@@ -2,25 +2,25 @@
 import os
 import sqlite3
 import tempfile
+import uuid
 from unittest.mock import MagicMock, patch
 
 os.environ["GEMINI_API_KEY"] = ""
-os.environ["WORKBALANCE_DB_PATH"] = ":memory:"
 os.environ["WORKBALANCE_DISABLE_DOTENV"] = "1"
 os.environ["SMTP_HOST"] = ""
 
 from agent import AgentError, WorkBalanceAgent
 import auth
-from database import Database
+from sqlite_legacy import Database as LegacyDatabase
 import email_service
-from test_fixtures import seed_sample_workload
+from test_fixtures import SAMPLE_EMPLOYEES, SAMPLE_PROJECTS, SAMPLE_TASKS, seed_sample_workload
 import main
 
 
 def test_sqlite_persistence_and_auto_assign():
     with tempfile.TemporaryDirectory() as tmp:
-        db_file = os.path.join(tmp, "test_wb.db")
-        ag = WorkBalanceAgent(db_path=db_file)
+        database_name = f"test_wb_{uuid.uuid4().hex}"
+        ag = WorkBalanceAgent(database_name=database_name)
         seed_sample_workload(ag)
 
         # 1) Add an unassigned Go task
@@ -66,7 +66,7 @@ def test_sqlite_persistence_and_auto_assign():
         assert moved_tasks["ML Integration"]["to_id"] == emp["id"]
 
         # 3) Reload agent from the same SQLite DB file to verify persistence
-        ag_reloaded = WorkBalanceAgent(db_path=db_file)
+        ag_reloaded = WorkBalanceAgent(database_name=database_name)
         reloaded_emp = ag_reloaded.emp(emp["id"])
         assert reloaded_emp is not None
         assert reloaded_emp["email"] == "priya@workbalance.io"
@@ -213,7 +213,7 @@ def test_existing_database_migration_links_legacy_tasks():
         conn.commit()
         conn.close()
 
-        db = Database(db_file)
+        db = LegacyDatabase(db_file)
         task = db.get_task("old1")
         assert task["name"] == "Legacy task"
         project = db.get_project(task["project_id"])
@@ -225,9 +225,14 @@ def test_existing_database_migration_links_legacy_tasks():
 def test_demo_data_migration_preserves_custom_workload():
     with tempfile.TemporaryDirectory() as tmp:
         db_file = os.path.join(tmp, "demo_migration.db")
-        ag = WorkBalanceAgent(db_path=db_file)
-        seed_sample_workload(ag)
-        custom_employee = ag.db.insert_employee(
+        db = LegacyDatabase(db_file)
+        db.reset_seed(
+            SAMPLE_EMPLOYEES,
+            SAMPLE_PROJECTS,
+            SAMPLE_TASKS,
+            {"e": 4, "pr": 1, "t": 5, "d": 0, "p": 0, "m": 0},
+        )
+        custom_employee = db.insert_employee(
             {
                 "id": "e-custom",
                 "name": "Custom Employee",
@@ -240,11 +245,12 @@ def test_demo_data_migration_preserves_custom_workload():
                 "other_hours": 0,
             }
         )
-        custom_project = ag.add_project(
-            {"name": "Custom Project", "status": "active"}
+        custom_project = db.insert_project(
+            {"id": "pr-custom", "name": "Custom Project", "status": "active"}
         )
-        ag.add_task(
+        db.insert_task(
             {
+                "id": "t-custom",
                 "name": "Custom Task",
                 "skill": "Python",
                 "project_id": custom_project["id"],
@@ -254,11 +260,11 @@ def test_demo_data_migration_preserves_custom_workload():
                 "priority": "Medium",
             }
         )
-        with ag.db._conn:
-            ag.db._conn.execute("DELETE FROM schema_migrations WHERE version = 4")
-        ag.close()
+        with db._conn:
+            db._conn.execute("DELETE FROM schema_migrations WHERE version = 4")
+        db.close()
 
-        migrated = Database(db_file)
+        migrated = LegacyDatabase(db_file)
         try:
             assert migrated.get_employee("e-custom") is not None
             assert migrated.get_employee("e1") is None
@@ -273,7 +279,7 @@ def test_demo_data_migration_preserves_custom_workload():
 def test_empty_migrated_placeholder_project_is_removed():
     with tempfile.TemporaryDirectory() as tmp:
         db_file = os.path.join(tmp, "placeholder_migration.db")
-        db = Database(db_file)
+        db = LegacyDatabase(db_file)
         db.insert_project(
             {
                 "id": "pr-migrated",
@@ -287,7 +293,7 @@ def test_empty_migrated_placeholder_project_is_removed():
             db._conn.execute("DELETE FROM schema_migrations WHERE version = 5")
         db.close()
 
-        migrated = Database(db_file)
+        migrated = LegacyDatabase(db_file)
         try:
             assert migrated.get_project("pr-migrated") is None
         finally:
@@ -296,9 +302,9 @@ def test_empty_migrated_placeholder_project_is_removed():
 
 def test_api_handlers():
     with tempfile.TemporaryDirectory() as tmp:
-        db_file = os.path.join(tmp, "api_wb.db")
+        db_name = f"api_wb_{uuid.uuid4().hex}"
         main.agent.close()
-        main.agent = WorkBalanceAgent(db_path=db_file)
+        main.agent = WorkBalanceAgent(database_name=db_name)
         seed_sample_workload(main.agent)
         db = main.agent.db
         admin_user = db.insert_user(
@@ -319,9 +325,9 @@ def test_api_handlers():
             }
         )
 
-        h = main.health()
+        h = main.health(db=db)
         assert h["status"] == "ok"
-        assert h["database"] == "sqlite"
+        assert h["database"] == "mongodb"
 
         created_project = main.add_project(main.ProjectIn(name="Rust Migration", client="Internal"), current_user=admin_user, db=db)
         assert created_project["status"] == "active"

@@ -70,8 +70,20 @@ export default function ManagerEmployees({ tick, refresh }) {
         setNotice("Employee profile updated.");
       } else {
         const response = await api.post("/employees", body);
-        setCredentials({ ...response.data.login_credentials, credential_email: response.data.credential_email });
-        setNotice("Employee profile and login account created.");
+        if (response.data.login_credentials) {
+          setCredentials({
+            ...response.data.login_credentials,
+            credential_email: response.data.credential_email,
+            login_account_reactivated: response.data.login_account_reactivated,
+          });
+          setNotice(
+            response.data.login_account_reactivated
+              ? "Employee profile created and existing login reactivated."
+              : "Employee profile and login account created.",
+          );
+        } else {
+          setNotice("Employee profile created and linked to the existing login. Existing credentials are unchanged.");
+        }
       }
       resetForm();
       refresh();
@@ -153,7 +165,11 @@ export default function ManagerEmployees({ tick, refresh }) {
       {credentials && (
         <Alert tone="blue">
           <div className="space-y-2">
-            <p className="font-semibold">The temporary password is shown once below. The employee must change it at first sign-in.</p>
+            <p className="font-semibold">
+              {credentials.login_account_reactivated
+                ? "The existing login was reactivated and its password reset. This temporary password is shown once."
+                : "The temporary password is shown once below. The employee must change it at first sign-in."}
+            </p>
             <p>Email: <b>{credentials.email}</b></p>
             <p>
               {credentials.credential_email?.status === "sent"
