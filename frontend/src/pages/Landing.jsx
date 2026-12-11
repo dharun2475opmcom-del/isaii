@@ -27,7 +27,7 @@ export default function Landing({ onLogin }) {
           <p className="landing-intro">Bring team capacity, delivery health, and thoughtful AI recommendations together in one calm workspace.</p>
           <div className="landing-actions"><button className="landing-primary" onClick={onLogin}>Sign in to Workspace <ArrowRight size={16}/></button><a className="landing-secondary" href="#workforce"><Users size={16}/>Explore the platform</a></div>
         </div>
-        <div className="landing-art"><img src="/workbalance-hero.svg" alt="Friendly WorkBalance AI assistant with an analytics display"/></div>
+        <div className="landing-art"><img src="/Agent-image1-pic.png" alt="Glossy purple and white WorkBalance AI robot with glowing blue features and floating analytics panels"/></div>
         <div className="landing-hero-note"><span><Users size={15}/> People-first planning</span><span><Activity size={15}/> Clear workforce insights</span><span><ShieldCheck size={15}/> Protected access</span></div>
       </section>
 
