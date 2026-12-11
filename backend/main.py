@@ -708,8 +708,10 @@ def get_project_detail(pid: str, current_user: dict = Depends(deps.get_current_u
 
 
 @app.post("/api/projects")
-def add_project(p: ProjectIn, current_user: dict = Depends(deps.require_admin), db=Depends(deps.get_db)):
+def add_project(p: ProjectIn, current_user: dict = Depends(deps.require_manager), db=Depends(deps.get_db)):
     created = agent.add_project(p.model_dump())
+    if current_user["role"] == "manager":
+        db.assign_project_manager(created["id"], current_user["id"])
     auth.record_audit(db, current_user["id"], "project_created", "project", created["id"], created["name"])
     return created
 
