@@ -61,7 +61,7 @@ export default function Projects({ tick, refresh }) {
       </div>
       {err && <Alert>{err}</Alert>}
 
-      {(isAdmin || (isManager && editing)) && (
+      {(isAdmin || isManager) && (
       <Card title={editing ? "Edit project" : "Add project"}>
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
           <Field label="Project name *"><input className={inputCls} value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder="e.g. Customer Portal" /></Field>

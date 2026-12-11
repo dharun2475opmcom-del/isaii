@@ -330,13 +330,19 @@ def test_manager_permissions_and_unauthorized_project_block(env):
     # Manager cannot access admin-only routes or confidential employee feedback
     assert client.get("/api/users", headers=hdr).status_code == 403
     assert client.get("/api/audit-logs", headers=hdr).status_code == 403
-    assert client.post("/api/projects", headers=hdr, json={"name": "Rogue"}).status_code == 403
     assert client.post("/api/reset", headers=hdr).status_code == 403
     assert client.get("/api/employee-feedback", headers=hdr).status_code == 403
 
-    # Manager sees only authorized project (proj1), NOT proj2
+    # A manager can create a project and is automatically assigned access to it.
+    created = client.post("/api/projects", headers=hdr, json={"name": "Manager Project"})
+    assert created.status_code == 200, created.text
+    created_project = created.json()
+    assert created_project["id"] in main.agent.db.get_manager_project_ids(env["mgr_user"]["id"])
+
+    # Manager sees only authorized projects (proj1 and their new project), NOT proj2
     projs = client.get("/api/projects", headers=hdr).json()
-    assert [p["id"] for p in projs] == [env["proj1"]["id"]]
+    assert {p["id"] for p in projs} == {env["proj1"]["id"], created_project["id"]}
+    assert client.get(f"/api/projects/{created_project['id']}", headers=hdr).status_code == 200
     assert client.get(f"/api/projects/{env['proj2']['id']}", headers=hdr).status_code == 403
     assert client.put(f"/api/projects/{env['proj2']['id']}", headers=hdr, json={"name": "Hacked", "status": "active"}).status_code == 403
 

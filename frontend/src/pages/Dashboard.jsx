@@ -9,6 +9,7 @@ function IntelligenceOrb() {
   const sceneUrl = import.meta.env.VITE_SPLINE_SCENE_URL || "https://prod.spline.design/rwCJpJUzjKHFxION/scene.splinecode";
   const [failed, setFailed] = useState(false);
   const [viewerReady, setViewerReady] = useState(false);
+  const [sceneLoaded, setSceneLoaded] = useState(false);
   const viewerRef = useRef(null);
   useEffect(() => {
     let alive = true;
@@ -18,16 +19,29 @@ function IntelligenceOrb() {
   }, []);
   useEffect(() => {
     const viewer = viewerRef.current;
-    const onError = () => setFailed(true);
-    const timeout = window.setTimeout(onError, 12000);
+    if (!viewerReady || failed || !viewer) return undefined;
+    const timeout = window.setTimeout(() => setFailed(true), 12000);
+    const onError = () => { window.clearTimeout(timeout); setFailed(true); };
+    const onLoad = () => { window.clearTimeout(timeout); setSceneLoaded(true); };
     viewer?.addEventListener("error", onError);
-    viewer?.addEventListener("load", () => window.clearTimeout(timeout), { once: true });
-    return () => { window.clearTimeout(timeout); viewer?.removeEventListener("error", onError); };
-  }, [viewerReady]);
-  if (!failed && viewerReady) return <spline-viewer ref={viewerRef} className="wb-spline" url={sceneUrl} loading="lazy" aria-label="Interactive WorkBalance AI orb" />;
-  if (!failed) return <div className="wb-spline-loading"><div className="wb-orb" aria-label="Loading AI intelligence orb" role="img"><span className="wb-orb-ring wb-orb-ring-a"/><span className="wb-orb-ring wb-orb-ring-b"/><span className="wb-orb-core"/><span className="wb-orb-glow"/></div></div>;
-  const moveOrb = (event) => { const bounds = event.currentTarget.getBoundingClientRect(); event.currentTarget.style.setProperty("--pointer-x", `${(event.clientX - bounds.left) / bounds.width - 0.5}`); event.currentTarget.style.setProperty("--pointer-y", `${(event.clientY - bounds.top) / bounds.height - 0.5}`); };
-  return <div className="wb-orb" onPointerMove={moveOrb} onPointerLeave={(event) => { event.currentTarget.style.setProperty("--pointer-x", 0); event.currentTarget.style.setProperty("--pointer-y", 0); }} aria-label="Animated AI intelligence orb" role="img"><span className="wb-orb-ring wb-orb-ring-a"/><span className="wb-orb-ring wb-orb-ring-b"/><span className="wb-orb-core"/><span className="wb-orb-glow"/></div>;
+    viewer.addEventListener("load", onLoad, { once: true });
+    return () => {
+      window.clearTimeout(timeout);
+      viewer.removeEventListener("error", onError);
+      viewer.removeEventListener("load", onLoad);
+    };
+  }, [failed, viewerReady]);
+  const loadingOrb = <div className="wb-spline-loading"><div className="wb-orb" aria-label="Loading AI intelligence orb" role="img"><span className="wb-orb-ring wb-orb-ring-a"/><span className="wb-orb-ring wb-orb-ring-b"/><span className="wb-orb-core"/><span className="wb-orb-glow"/></div></div>;
+  if (failed) {
+    const moveOrb = (event) => { const bounds = event.currentTarget.getBoundingClientRect(); event.currentTarget.style.setProperty("--pointer-x", `${(event.clientX - bounds.left) / bounds.width - 0.5}`); event.currentTarget.style.setProperty("--pointer-y", `${(event.clientY - bounds.top) / bounds.height - 0.5}`); };
+    return <div className="wb-orb" onPointerMove={moveOrb} onPointerLeave={(event) => { event.currentTarget.style.setProperty("--pointer-x", 0); event.currentTarget.style.setProperty("--pointer-y", 0); }} aria-label="Animated AI intelligence orb" role="img"><span className="wb-orb-ring wb-orb-ring-a"/><span className="wb-orb-ring wb-orb-ring-b"/><span className="wb-orb-core"/><span className="wb-orb-glow"/></div>;
+  }
+  return (
+    <>
+      {viewerReady && <spline-viewer ref={viewerRef} className={`wb-spline${sceneLoaded ? " wb-spline-ready" : ""}`} url={sceneUrl} loading="lazy" aria-label="Interactive WorkBalance AI orb" />}
+      {!sceneLoaded && loadingOrb}
+    </>
+  );
 }
 
 function RiskPill({ level }) {

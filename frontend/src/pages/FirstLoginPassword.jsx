@@ -34,21 +34,21 @@ export default function FirstLoginPassword() {
 
   return (
     <div className="flex min-h-screen items-center justify-center bg-gradient-to-br from-slate-950 via-slate-900 to-blue-950 px-4 py-10">
-      <div className="w-full max-w-md rounded-3xl border border-slate-800 bg-white p-8 shadow-2xl">
+      <div className="first-login-panel w-full max-w-md rounded-3xl border border-slate-700/50 bg-slate-900/80 p-8 text-slate-100 shadow-2xl shadow-black/30">
         <div className="mb-6 flex items-center gap-3">
           <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-blue-600 text-white">
             <Scale size={22} />
           </div>
           <div>
-            <h1 className="text-xl font-bold text-slate-900">WorkBalance</h1>
-            <p className="text-xs text-slate-500">Secure your employee account</p>
+            <h1 className="text-xl font-bold text-slate-100">WorkBalance</h1>
+            <p className="text-xs text-slate-400">Secure your employee account</p>
           </div>
         </div>
-        <h2 className="mb-2 flex items-center gap-2 text-lg font-bold text-slate-900">
+        <h2 className="mb-2 flex items-center gap-2 text-lg font-bold text-slate-100">
           <KeyRound size={18} className="text-blue-600" />
           Create a new password
         </h2>
-        <p className="mb-5 text-sm text-slate-600">
+        <p className="mb-5 text-sm text-slate-300">
           Your temporary password must be replaced before you can use the application.
           Use at least 8 characters with uppercase, lowercase, a number, and a symbol.
         </p>
@@ -61,7 +61,7 @@ export default function FirstLoginPassword() {
               <input
                 type="password"
                 autoComplete="new-password"
-                className={inputCls}
+                className={`${inputCls} first-login-input`}
                 value={password}
                 onChange={(event) => setPassword(event.target.value)}
                 required
@@ -73,7 +73,7 @@ export default function FirstLoginPassword() {
               <input
                 type="password"
                 autoComplete="new-password"
-                className={inputCls}
+                className={`${inputCls} first-login-input`}
                 value={confirm}
                 onChange={(event) => setConfirm(event.target.value)}
                 required
