@@ -176,7 +176,11 @@ export default function ManagerEmployees({ tick, refresh }) {
                 ? "Login credentials were emailed to the employee."
                 : credentials.credential_email?.status === "failed"
                   ? `Credential email could not be sent: ${credentials.credential_email.error}`
-                  : "Credential email was not sent. Configure SMTP to email credentials automatically."}
+                  : credentials.credential_email?.status === "simulated"
+                    ? "Credential email was not sent because SMTP is not configured on this backend. On Render, an admin must add SMTP_HOST, SMTP_PORT, SMTP_USER, and SMTP_PASS to the backend service's Environment settings. A local backend/.env file is not deployed."
+                    : credentials.credential_email?.status === "skipped"
+                      ? `Credential email skipped: ${credentials.credential_email.error || "No email address is registered."}`
+                      : "Credential email status is unavailable."}
             </p>
             <div className="flex flex-wrap items-center gap-3">
               <code className="select-all rounded-lg bg-white px-3 py-2 font-mono text-sm">{credentials.temporary_password}</code>

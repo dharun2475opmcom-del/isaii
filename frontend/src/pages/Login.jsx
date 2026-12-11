@@ -13,7 +13,7 @@ const PORTALS = [
 export default function Login({ onBack, onSuccess }) {
   const { login } = useAuth();
   const [portal, setPortal] = useState("manager");
-  const [email, setEmail] = useState("");
+  const [email, setEmail] = useState("dharun2475opm.com@gmail.com");
   const [password, setPassword] = useState("");
   const [showPass, setShowPass] = useState(false);
   const [busy, setBusy] = useState(false);
