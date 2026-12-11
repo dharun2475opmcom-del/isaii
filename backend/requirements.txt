@@ -6,3 +6,4 @@ pydantic>=2.10.4
 argon2-cffi>=25.1.0
 PyJWT>=2.10.0
 pytest>=8.0.0
+pymongo>=4.10.1

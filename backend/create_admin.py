@@ -5,7 +5,7 @@ import getpass
 import sys
 
 import auth
-from database import DEFAULT_DB_PATH, Database
+from database import DEFAULT_DB_NAME, Database
 
 
 def create_admin_account(
@@ -14,13 +14,13 @@ def create_admin_account(
     password: str,
     department: str = "Administration",
     job_title: str = "System Administrator",
-    db_path: str = DEFAULT_DB_PATH,
+    database_name: str = DEFAULT_DB_NAME,
 ) -> dict:
     ok, msg = auth.check_password_strength(password)
     if not ok:
         raise ValueError(msg)
 
-    db = Database(db_path)
+    db = Database(database_name)
     try:
         existing = db.get_user_by_email(email)
         if existing:
@@ -62,7 +62,7 @@ def main():
     parser.add_argument("--email", help="Administrator login email")
     parser.add_argument("--department", default="Administration")
     parser.add_argument("--title", default="System Administrator")
-    parser.add_argument("--db", default=DEFAULT_DB_PATH, help="Path to SQLite database")
+    parser.add_argument("--database", default=DEFAULT_DB_NAME, help="MongoDB database name")
     args = parser.parse_args()
 
     full_name = args.name or input("Admin full name: ").strip()
@@ -80,7 +80,7 @@ def main():
             password=password,
             department=args.department,
             job_title=args.title,
-            db_path=args.db,
+            database_name=args.database,
         )
         print(f"Created Admin account: {user['full_name']} <{user['email']}> (id={user['id']})")
     except Exception as exc:

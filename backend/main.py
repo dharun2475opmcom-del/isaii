@@ -209,12 +209,13 @@ def _validate_project_ids(db, project_ids: List[str]):
 
 # ---- Public health ----
 @app.get("/api/health")
-def health():
+def health(db=Depends(deps.get_db)):
+    db.ping()
     return {
         "status": "ok",
         "gemini_configured": gemini_service.configured(),
         "smtp_configured": email_service.configured(),
-        "database": "sqlite",
+        "database": "mongodb",
     }
 
 
@@ -787,34 +788,69 @@ def add_employee(e: EmployeeIn, current_user: dict = Depends(deps.require_manage
     email = payload.get("email", "").strip().lower()
     if not _is_valid_email(email):
         raise HTTPException(status_code=422, detail="Enter a valid employee email address for login.")
-    if db.get_user_by_email(email) or db.get_employee_by_email(email):
-        raise HTTPException(status_code=409, detail="An employee profile or login account already uses this email.")
+    if db.get_employee_by_email(email):
+        raise HTTPException(status_code=409, detail="An employee profile already uses this email.")
+
+    existing_user = db.get_user_by_email(email)
+    if existing_user:
+        if existing_user["role"] != "employee":
+            raise HTTPException(status_code=409, detail="This email belongs to a non-employee login account.")
+        if existing_user.get("employee_id") and db.get_employee(existing_user["employee_id"]):
+            raise HTTPException(status_code=409, detail="This employee login is already linked to a workload profile.")
 
     requested_auto_assign = payload.pop("auto_assign", True)
     payload["email"] = email
     result = agent.register_employee(payload, auto_assign=False)
     employee = result["employee"]
-    temporary_password = auth.generate_temporary_password()
-    now = _now_iso()
+    login_account_reactivated = bool(existing_user and not existing_user["is_active"])
+    temporary_password = (
+        auth.generate_temporary_password()
+        if not existing_user or login_account_reactivated
+        else None
+    )
     try:
-        db.insert_user(
-            {
-                "id": db.next_id("u"),
+        if existing_user:
+            user_fields = {
                 "full_name": employee["name"],
                 "email": email,
-                "password_hash": auth.hash_password(temporary_password),
-                "role": "employee",
                 "department": employee["department"],
                 "job_title": employee["role"],
-                "employee_code": None,
                 "employee_id": employee["id"],
-                "is_active": True,
-                "must_change_password": True,
-                "created_at": now,
-                "updated_at": now,
-                "last_login_at": None,
             }
-        )
+            if temporary_password:
+                user_fields.update(
+                    {
+                        "password_hash": auth.hash_password(temporary_password),
+                        "is_active": True,
+                        "must_change_password": True,
+                    }
+                )
+            updated_user = db.update_user(
+                existing_user["id"],
+                user_fields,
+            )
+            if not updated_user:
+                raise RuntimeError("The existing employee login could not be updated.")
+        else:
+            now = _now_iso()
+            db.insert_user(
+                {
+                    "id": db.next_id("u"),
+                    "full_name": employee["name"],
+                    "email": email,
+                    "password_hash": auth.hash_password(temporary_password),
+                    "role": "employee",
+                    "department": employee["department"],
+                    "job_title": employee["role"],
+                    "employee_code": None,
+                    "employee_id": employee["id"],
+                    "is_active": True,
+                    "must_change_password": True,
+                    "created_at": now,
+                    "updated_at": now,
+                    "last_login_at": None,
+                }
+            )
     except Exception as exc:
         db.delete_employee(employee["id"])
         agent.touch()
@@ -822,10 +858,21 @@ def add_employee(e: EmployeeIn, current_user: dict = Depends(deps.require_manage
             raise HTTPException(status_code=409, detail="A login account already uses this email.")
         raise
 
-    email_result = email_service.send_employee_credentials_email(employee, email, temporary_password)
+    email_result = (
+        email_service.send_employee_credentials_email(employee, email, temporary_password)
+        if temporary_password
+        else None
+    )
     auto_assignment = None
     if current_user["role"] == "admin" and requested_auto_assign:
         auto_assignment = agent.auto_assign_for_employee(employee["id"], source="onboarding")
+
+    if login_account_reactivated:
+        audit_details = f"Created employee profile and reactivated existing login for {email}"
+    elif existing_user:
+        audit_details = f"Created employee profile and linked existing login for {email}"
+    else:
+        audit_details = f"Created employee profile and login for {email}"
 
     auth.record_audit(
         db,
@@ -833,21 +880,23 @@ def add_employee(e: EmployeeIn, current_user: dict = Depends(deps.require_manage
         "employee_registered",
         "employee",
         employee["id"],
-        f"Created employee profile and login for {email}",
+        audit_details,
     )
     return {
         **employee,
         "auto_assignment": auto_assignment,
+        "login_account_reactivated": login_account_reactivated,
+        "login_account_linked": bool(existing_user),
         "login_credentials": {
             "email": email,
             "temporary_password": temporary_password,
             "must_change_password": True,
-        },
+        } if temporary_password else None,
         "credential_email": {
             "status": email_result["status"],
             "provider": email_result["provider"],
             "error": email_result["error"],
-        },
+        } if email_result else None,
     }
 
 

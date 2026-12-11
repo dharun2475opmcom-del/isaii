@@ -1,6 +1,6 @@
 """Email notification service for WorkBalance.
 Sends real emails via SMTP when configured in backend/.env (or environment),
-or logs them to the local SQLite outbox ('simulated') when SMTP is not configured."""
+or logs them to the database outbox ('simulated') when SMTP is not configured."""
 from email.message import EmailMessage
 import os
 import smtplib

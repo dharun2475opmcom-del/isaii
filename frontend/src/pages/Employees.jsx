@@ -21,6 +21,7 @@ export default function Employees({ go, tick, refresh }) {
   const [editing, setEditing] = useState(null);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
+  const [notice, setNotice] = useState("");
   const [autoResult, setAutoResult] = useState(null);
   const [credentials, setCredentials] = useState(null);
   const [copied, setCopied] = useState(false);
@@ -31,6 +32,7 @@ export default function Employees({ go, tick, refresh }) {
 
   const save = async () => {
     setErr("");
+    setNotice("");
     setCredentials(null);
     setBusy(true);
     const body = {
@@ -46,7 +48,15 @@ export default function Employees({ go, tick, refresh }) {
       } else {
         const res = await api.post("/employees", body);
         setAutoResult(res.data.auto_assignment || null);
-        setCredentials({ ...res.data.login_credentials, credential_email: res.data.credential_email });
+        if (res.data.login_credentials) {
+          setCredentials({
+            ...res.data.login_credentials,
+            credential_email: res.data.credential_email,
+            login_account_reactivated: res.data.login_account_reactivated,
+          });
+        } else {
+          setNotice("Employee profile created and linked to the existing login. Existing credentials are unchanged.");
+        }
       }
       setForm(empty);
       setEditing(null);
@@ -86,6 +96,7 @@ export default function Employees({ go, tick, refresh }) {
     setEditing(employee.id);
     setAutoResult(null);
     setCredentials(null);
+    setNotice("");
     setForm({
       name: employee.name,
       email: employee.email || "",
@@ -116,16 +127,21 @@ export default function Employees({ go, tick, refresh }) {
       <div>
         <h1 className="text-2xl font-bold text-slate-900">Admin Employee Registration &amp; Team</h1>
         <p className="text-sm text-slate-500">
-          Register a new employee&apos;s details and skills in the SQLite database. The AI Agent automatically queries the database and assigns matching work.
+          Register an employee profile and login. The AI Agent can automatically assign matching work.
         </p>
       </div>
 
       {err && <Alert>{err}</Alert>}
+      {notice && <Alert tone="green">{notice}</Alert>}
 
       {credentials && (
         <Alert tone="blue">
           <div className="space-y-2">
-            <p className="font-semibold">Employee profile and login created. The temporary password is shown once below.</p>
+            <p className="font-semibold">
+              {credentials.login_account_reactivated
+                ? "Employee profile created and existing login reactivated. The temporary password is shown once."
+                : "Employee profile and login created. The temporary password is shown once below."}
+            </p>
             <p>Email: <b>{credentials.email}</b></p>
             <p>
               {credentials.credential_email?.status === "sent"
@@ -225,7 +241,7 @@ export default function Employees({ go, tick, refresh }) {
               Let AI Agent access the database and automatically assign matching work to this employee
             </label>
           ) : (
-            <span className="text-xs text-slate-500">Editing employee record in SQLite database.</span>
+            <span className="text-xs text-slate-500">Editing employee profile.</span>
           )}
           <div className="flex items-center gap-2">
             <Btn onClick={save} disabled={busy || !form.name.trim() || !form.email.trim() || !form.skills.trim()}>
