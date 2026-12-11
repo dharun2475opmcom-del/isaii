@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { Bar as RBar, BarChart, CartesianGrid, Legend, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
-import { AlertTriangle, ArrowDownRight, ArrowRight, Clock3, Gauge, Sparkles, Users } from "lucide-react";
+import { Area, AreaChart, CartesianGrid, Legend, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
+import { Activity, ArrowDownRight, ArrowRight, CheckSquare, ChevronRight, Clock3, FileBarChart, Flame, Gauge, Lightbulb, Sparkles, TrendingUp, Users } from "lucide-react";
 import { api, errText } from "../api";
 import { Alert, Badge, Bar, Btn, Card, Loading, Stat, Table, Td } from "../components.jsx";
 import "../dashboard.css";
@@ -39,11 +39,12 @@ export default function Dashboard({ go, tick }) {
   const [d, setD] = useState(null);
   const [err, setErr] = useState("");
   useEffect(() => { setErr(""); api.get("/dashboard").then((r) => setD(r.data)).catch((e) => setErr(errText(e))); }, [tick]);
-  const chart = useMemo(() => (d?.employees || []).map((e) => ({ name: e.name, "Task hours": e.task_hours, "Other commitments": e.other_hours, Capacity: e.capacity })), [d]);
+  const chart = useMemo(() => (d?.employees || []).map((e) => ({ name: e.name, Workload: e.task_hours + e.other_hours, Capacity: e.capacity })), [d]);
 
   if (err) return <Alert>{err}</Alert>;
   if (!d) return <div className="dashboard-loading"><Loading text="Loading workforce intelligence…"/><div className="loading-track"/></div>;
   const s = d.summary;
+  const workloadBalance = s.employees ? Math.round(((s.employees - s.high_risk_count) / s.employees) * 100) : 0;
   const activeProjects = d.projects.filter((project) => project.status === "active");
   const recommendations = [];
   if (s.high_risk_count) recommendations.push({ tone: "rose", title: "Review high workload", detail: `${s.high_risk_count} teammate${s.high_risk_count === 1 ? " is" : "s are"} above the healthy workload threshold. Rebalance upcoming assignments.`, action: "Review team", page: "employees" });
@@ -52,38 +53,60 @@ export default function Dashboard({ go, tick }) {
 
   return (
     <div className="wb-dashboard space-y-5">
-      <section className="wb-hero relative isolate overflow-hidden rounded-3xl border border-white/10 px-6 py-6 text-white sm:px-8 sm:py-8">
+      <section className="wb-hero relative isolate overflow-hidden rounded-3xl border px-6 py-5 sm:px-7 sm:py-6">
         <div className="hero-glow hero-glow-one"/><div className="hero-glow hero-glow-two"/>
-        <div className="relative z-10 grid items-center gap-2 md:grid-cols-[minmax(0,1fr)_240px]">
+        <div className="relative z-10 grid min-h-[178px] items-center gap-2 md:grid-cols-[minmax(0,1fr)_minmax(280px,44%)]">
           <div className="max-w-2xl">
-            <p className="mb-3 flex items-center gap-2 text-[10px] font-bold uppercase tracking-[0.2em] text-cyan-200"><span className="h-1.5 w-1.5 rounded-full bg-emerald-400"/>Workforce intelligence</p>
-            <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">A clearer view of work.</h1>
-            <p className="mt-2 max-w-xl text-sm leading-relaxed text-slate-300">Understand team capacity, delivery risks, and project progress at a glance.</p>
-            <div className="mt-5 flex flex-wrap items-center gap-3"><Btn onClick={() => go("agent")}><Sparkles size={16}/>Analyze &amp; optimize<ArrowRight size={15}/></Btn><span className="text-[11px] text-slate-400">Signals are based on current workload data</span></div>
+            <p className="wb-hero-pill mb-3 inline-flex items-center gap-2 rounded-full px-3 py-1.5 text-[11px] font-semibold"><Sparkles size={13}/>AI-powered workforce agent</p>
+            <h1 className="font-display text-3xl font-bold tracking-tight sm:text-[38px]">Welcome to WorkBalance!</h1>
+            <p className="mt-1.5 max-w-xl text-sm leading-relaxed text-slate-700">Smarter workforce decisions. Better team performance.</p>
+            <div className="mt-5 flex flex-wrap items-center gap-3"><Btn onClick={() => go("agent")}><Sparkles size={15}/>View recommendations<ArrowRight size={15}/></Btn><button className="wb-demo-button" onClick={() => go("reports")}><Activity size={15}/>View workforce activity</button></div>
           </div>
-          <div className="orb-stage hidden md:block"><IntelligenceOrb/></div>
+          <div className="wb-hero-illustration" aria-hidden="true"><img src="/workbalance-hero.svg" alt=""/></div>
         </div>
       </section>
 
-      <section className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4" aria-label="Workforce key metrics">
-        <Stat label="Employees" value={s.employees} sub={`${s.open_tasks} open tasks · ${s.total_task_hours}h assigned`} icon={Users}/>
-        <Stat label="High-risk employees" value={s.high_risk_count} sub={s.high_risk_employees.join(", ") || "No elevated risk detected"} tone={s.high_risk_count ? "red" : "green"} icon={AlertTriangle}/>
-        <Stat label="Predicted delays" value={s.delayed_tasks} sub={`${s.high_delay_risk_tasks} high delay risk`} tone={s.delayed_tasks ? "amber" : "green"} icon={Clock3}/>
-        <Stat label="Avg. utilization" value={`${s.avg_utilization}%`} sub={`Peak ${s.max_utilization}% · spread ±${s.util_std}`} icon={Gauge}/>
+      <section className="grid gap-3 sm:grid-cols-2 xl:grid-cols-5" aria-label="Workforce key metrics">
+        <Stat label="Total employees" value={s.employees} sub={`${s.open_tasks} open tasks · ${s.total_task_hours}h assigned`} icon={Users}/>
+        <Stat label="Avg team capacity" value={`${s.avg_utilization}%`} sub={`Peak utilization ${s.max_utilization}%`} tone="blue" icon={Gauge}/>
+        <Stat label="Burnout risk" value={s.high_risk_count} sub={s.high_risk_count ? "Employees above healthy workload" : "No elevated risk detected"} tone={s.high_risk_count ? "red" : "green"} icon={Flame}/>
+        <Stat label="Delayed tasks" value={s.delayed_tasks} sub={`${s.high_delay_risk_tasks} high delay risk`} tone={s.delayed_tasks ? "amber" : "green"} icon={CheckSquare}/>
+        <Stat label="Workload balance" value={`${workloadBalance}%`} sub="Employees within healthy load" tone="violet" icon={TrendingUp}/>
       </section>
 
       {recommendations.length > 0 && <section className="recommendation-panel rounded-2xl border border-violet-400/20 p-4 sm:p-5"><div className="mb-3 flex items-center gap-2"><span className="recommendation-icon"><Sparkles size={15}/></span><div><h2 className="text-sm font-semibold text-slate-100">AI recommendations</h2><p className="text-xs text-slate-400">Priority actions based on current operating signals</p></div></div><div className="grid gap-2 lg:grid-cols-3">{recommendations.map((item) => <article key={item.title} className={`recommendation-item ${item.tone}`}><div><h3 className="text-sm font-semibold text-slate-100">{item.title}</h3><p className="mt-1 text-xs leading-relaxed text-slate-400">{item.detail}</p></div><button onClick={() => go(item.page)} className="mt-3 inline-flex items-center gap-1 text-xs font-semibold text-slate-200 hover:text-white">{item.action}<ArrowRight size={13}/></button></article>)}</div></section>}
 
       {s.skill_mismatches > 0 && <Alert tone="amber">{s.skill_mismatches} task(s) are assigned to someone without the required skill.</Alert>}
 
-      <section className="grid gap-5 xl:grid-cols-[1.04fr_.96fr]">
-        <Card title="Workload distribution" action={<span className="chart-caption">Hours by team member</span>} className="wb-card">
-          {chart.length ? <div className="h-72 w-full"><ResponsiveContainer><BarChart data={chart} margin={{ top: 8, right: 12, left: -18, bottom: 0 }}><CartesianGrid strokeDasharray="3 3" stroke="#263449" vertical={false}/><XAxis dataKey="name" tick={{ fill: "#94a3b8", fontSize: 11 }} axisLine={false} tickLine={false} tickMargin={10}/><YAxis tick={{ fill: "#64748b", fontSize: 11 }} axisLine={false} tickLine={false}/><Tooltip contentStyle={{ background: "#111c2e", border: "1px solid #29384d", borderRadius: 12, color: "#e2e8f0" }} cursor={{ fill: "rgba(148,163,184,.06)" }}/><Legend wrapperStyle={{ color: "#94a3b8", fontSize: 11, paddingTop: 12 }}/><RBar dataKey="Other commitments" stackId="hours" fill="#64748b" radius={[0,0,0,0]} animationDuration={700}/><RBar dataKey="Task hours" stackId="hours" fill="#6486ff" radius={[5,5,0,0]} animationDuration={850}/><ReferenceLine y={40} stroke="#fb7185" strokeDasharray="5 5" label={{ value: "40h reference", fill: "#fda4af", fontSize: 10, position: "insideTopRight" }}/></BarChart></ResponsiveContainer></div> : <div className="empty-state"><Users size={22}/><p>No employee workload data yet.</p><button onClick={() => go("employees")}>Add employees<ArrowRight size={13}/></button></div>}
+      <section className="grid gap-4 xl:grid-cols-[1.08fr_1.15fr_.72fr]">
+        <Card title="AI agent monitoring" action={<span className="wb-live-badge"><i/>Live</span>} className="wb-monitor-card">
+          <div className="wb-monitor-grid">
+            <div className="wb-monitor-visual"><IntelligenceOrb/><strong>Agent active</strong><span>Monitoring workforce in real time</span></div>
+            <div className="wb-monitor-signals">
+              <div><span className="wb-signal-icon mint"><Users size={15}/></span><span>Employees monitored</span><b>{s.employees}</b></div>
+              <div><span className="wb-signal-icon peach"><Gauge size={15}/></span><span>Workload risks</span><b>{s.high_risk_count}</b></div>
+              <div><span className="wb-signal-icon rose"><Flame size={15}/></span><span>High-risk alerts</span><b>{s.high_risk_count}</b></div>
+              <div><span className="wb-signal-icon blue"><Clock3 size={15}/></span><span>Delay warnings</span><b>{s.delayed_tasks}</b></div>
+            </div>
+          </div>
+          {recommendations[0] && <button className="wb-latest-tip" onClick={() => go(recommendations[0].page)}><span className="wb-tipbulb"><Lightbulb size={17}/></span><span><b>Latest recommendation</b><small>{recommendations[0].title} · {recommendations[0].detail}</small></span><ArrowRight size={16}/></button>}
         </Card>
-        <Card title="Team workload risk" action={<span className="chart-caption">Utilization and status</span>} className="wb-card">
-          {d.employees.length ? <Table head={["Employee", "Assigned / cap.", "Utilization", "Risk", "Status"]}>{d.employees.map((e) => <tr key={e.id}><Td className="font-semibold text-slate-100">{e.name}</Td><Td>{e.assigned_hours}h / {e.capacity}h</Td><Td><Bar value={e.utilization}/></Td><Td><RiskPill level={e.risk_level}/><span className="ml-1.5 text-xs text-slate-500">{e.risk_score}</span></Td><Td><Badge>{e.status}</Badge></Td></tr>)}</Table> : <div className="empty-state"><Gauge size={22}/><p>Risk insights appear once employees are added.</p><button onClick={() => go("employees")}>Add employees<ArrowRight size={13}/></button></div>}
+
+        <Card title="Workforce analytics" action={<span className="chart-caption">Team capacity overview</span>}>
+          {chart.length ? <div className="h-72 w-full"><ResponsiveContainer><AreaChart data={chart} margin={{ top: 8, right: 12, left: -18, bottom: 0 }}><defs><linearGradient id="workloadFill" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stopColor="#8050df" stopOpacity={.32}/><stop offset="100%" stopColor="#8050df" stopOpacity={.025}/></linearGradient><linearGradient id="capacityFill" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stopColor="#66ace8" stopOpacity={.25}/><stop offset="100%" stopColor="#66ace8" stopOpacity={.02}/></linearGradient></defs><CartesianGrid strokeDasharray="3 3" stroke="#eeeaf5" vertical={false}/><XAxis dataKey="name" tick={{ fill: "#777990", fontSize: 11 }} axisLine={false} tickLine={false} tickMargin={10}/><YAxis tick={{ fill: "#777990", fontSize: 11 }} axisLine={false} tickLine={false}/><Tooltip contentStyle={{ background: "#fff", border: "1px solid #e8e7f2", borderRadius: 12, color: "#171a3b", boxShadow: "0 8px 24px rgba(40,30,80,.1)" }} cursor={{ stroke: "#cfc5e9", strokeDasharray: "3 3" }}/><Legend wrapperStyle={{ color: "#777990", fontSize: 11, paddingTop: 12 }}/><Area type="monotone" dataKey="Workload" stroke="#8050df" strokeWidth={2.5} fill="url(#workloadFill)" activeDot={{ r: 4, strokeWidth: 0 }} animationDuration={750}/><Area type="monotone" dataKey="Capacity" stroke="#63a9e5" strokeWidth={2.5} fill="url(#capacityFill)" activeDot={{ r: 4, strokeWidth: 0 }} animationDuration={900}/><ReferenceLine y={40} stroke="#ee8fac" strokeDasharray="5 5" label={{ value: "40h reference", fill: "#bb6280", fontSize: 10, position: "insideTopRight" }}/></AreaChart></ResponsiveContainer></div> : <div className="empty-state"><Users size={22}/><p>No employee workload data yet.</p><button onClick={() => go("employees")}>Add employees<ArrowRight size={13}/></button></div>}
+        </Card>
+
+        <Card title="Quick actions" className="wb-quick-actions">
+          <button onClick={() => go("employees")}><span className="wb-quick-icon mint"><Users size={17}/></span>Manage team<ChevronRight size={16}/></button>
+          <button onClick={() => go("tasks")}><span className="wb-quick-icon blue"><CheckSquare size={17}/></span>Create task<ChevronRight size={16}/></button>
+          <button onClick={() => go("reports")}><span className="wb-quick-icon lilac"><FileBarChart size={17}/></span>View reports<ChevronRight size={16}/></button>
+          <button onClick={() => go("agent")}><span className="wb-quick-icon violet"><Sparkles size={17}/></span>Open AI agent<ChevronRight size={16}/></button>
         </Card>
       </section>
+
+      <Card title="Team workload risk" action={<span className="chart-caption">Utilization and status</span>}>
+        {d.employees.length ? <Table head={["Employee", "Assigned / cap.", "Utilization", "Risk", "Status"]}>{d.employees.map((e) => <tr key={e.id}><Td className="font-semibold text-slate-900">{e.name}</Td><Td>{e.assigned_hours}h / {e.capacity}h</Td><Td><Bar value={e.utilization}/></Td><Td><RiskPill level={e.risk_level}/><span className="ml-1.5 text-xs text-slate-500">{e.risk_score}</span></Td><Td><Badge>{e.status}</Badge></Td></tr>)}</Table> : <div className="empty-state"><Gauge size={22}/><p>Risk insights appear once employees are added.</p><button onClick={() => go("employees")}>Add employees<ArrowRight size={13}/></button></div>}
+      </Card>
 
       <Card title="Ongoing project progress" action={<span className="chart-caption">{activeProjects.length} active</span>} className="wb-card">
         {activeProjects.length ? <div className="grid gap-3 md:grid-cols-2">{activeProjects.map((project) => <div key={project.id} className="project-tile"><div className="flex items-center justify-between gap-2"><b className="text-sm text-slate-100">{project.name}</b><span className="text-xs font-semibold text-slate-300">{project.progress}%</span></div><div className="mt-3 h-1.5 rounded-full bg-slate-700"><div className="h-1.5 rounded-full bg-gradient-to-r from-blue-500 to-cyan-400 transition-all duration-700" style={{ width: `${project.progress}%` }}/></div><p className="mt-2 text-xs text-slate-400">{project.pending_tasks} pending · {project.completed_tasks} completed</p></div>)}</div> : <div className="empty-state"><p>No active projects yet.</p><button onClick={() => go("projects")}>Create a project<ArrowRight size={13}/></button></div>}

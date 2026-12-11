@@ -1,32 +1,48 @@
 import React from "react";
+import { Activity, Bell, Briefcase, CalendarDays, Flame, Gauge, HelpCircle, ListChecks, ShieldCheck, Sparkles, Users } from "lucide-react";
 
-export const Card = ({ title, action, children, className = "" }) => (
-  <section className={`overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-[0_2px_12px_rgba(15,23,42,0.035)] ${className}`}>
+const CARD_ICONS = [
+  [/team|employee|people|directory/i, Users], [/task|delay|deadline/i, ListChecks],
+  [/risk|burnout|alert/i, Flame], [/capacity|utilization|workload/i, Gauge],
+  [/report|analytics|trend|insight/i, Activity], [/project/i, Briefcase],
+  [/agent|ai|recommend|optimi|intelligence/i, Sparkles], [/setting|password|security|audit/i, ShieldCheck],
+  [/email|notification/i, Bell], [/schedule|calendar/i, CalendarDays], [/feedback|support|help/i, HelpCircle],
+];
+
+const cardIconFor = (title) => CARD_ICONS.find(([pattern]) => pattern.test(String(title || "")))?.[1] || Activity;
+
+export const Card = ({ title, action, children, className = "" }) => {
+  const Icon = cardIconFor(title);
+  return (
+  <section className={`wb-card overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-[0_2px_12px_rgba(15,23,42,0.035)] ${className}`}>
     {(title || action) && (
       <header className="flex min-h-14 items-center justify-between gap-3 border-b border-slate-100 bg-slate-50/50 px-5 py-3">
-        <h3 className="text-sm font-semibold tracking-tight text-slate-800">{title}</h3>
+        <h3 className="flex min-w-0 items-center gap-2.5 text-sm font-semibold tracking-tight text-slate-800"><span className="wb-card-icon"><Icon size={16}/></span><span className="truncate">{title}</span></h3>
         {action}
       </header>
     )}
     <div className="p-5 sm:p-6">{children}</div>
   </section>
-);
+  );
+};
 
 export const Stat = ({ label, value, sub, tone = "blue", icon: Icon }) => {
   const tones = {
     blue: "bg-blue-50 text-blue-600 ring-blue-100",
+    violet: "bg-violet-50 text-violet-600 ring-violet-100",
     red: "bg-red-50 text-red-600 ring-red-100",
     amber: "bg-amber-50 text-amber-600 ring-amber-100",
     green: "bg-emerald-50 text-emerald-600 ring-emerald-100",
   };
   return (
-    <div className="group relative flex min-w-0 items-start justify-between gap-3 overflow-hidden rounded-2xl border border-slate-200/80 bg-white p-5 shadow-[0_2px_12px_rgba(15,23,42,0.035)] transition duration-200 hover:-translate-y-0.5 hover:shadow-md">
+    <div className="wb-stat group relative flex min-w-0 items-start justify-between gap-3 overflow-hidden rounded-2xl border border-slate-200/80 bg-white p-4 shadow-[0_2px_12px_rgba(15,23,42,0.035)] transition duration-200 hover:-translate-y-0.5 hover:shadow-md">
       <div className="min-w-0">
         <p className="text-[11px] font-bold uppercase tracking-[0.12em] text-slate-500">{label}</p>
         <p className="mt-2 text-3xl font-bold tracking-tight text-slate-900">{value}</p>
         {sub && <p className="mt-1 truncate text-xs text-slate-500">{sub}</p>}
       </div>
-      {Icon && <div className={`rounded-xl p-3 ring-1 ${tones[tone]}`}><Icon size={20} /></div>}
+      {Icon && <div className={`wb-stat-icon rounded-xl p-3 ring-1 ${tones[tone]}`}><Icon size={20} /></div>}
+      <svg className={`wb-stat-spark wb-stat-spark-${tone}`} viewBox="0 0 110 30" aria-hidden="true"><path d="M2 23c12 0 13-12 25-10s14 8 24 5 12-12 23-8 14 11 23 2 9-7 11-7"/></svg>
     </div>
   );
 };
@@ -44,11 +60,11 @@ export const Badge = ({ children, tone }) => (
 
 export const Btn = ({ variant = "primary", className = "", ...p }) => {
   const v = {
-    primary: "bg-blue-600 text-white hover:bg-blue-700", green: "bg-emerald-600 text-white hover:bg-emerald-700",
+    primary: "bg-violet-600 text-white hover:bg-violet-700", green: "bg-emerald-600 text-white hover:bg-emerald-700",
     red: "bg-red-600 text-white hover:bg-red-700", ghost: "border border-slate-300 bg-white text-slate-700 hover:bg-slate-50",
     amber: "bg-amber-500 text-white hover:bg-amber-600",
   }[variant];
-  return <button {...p} className={`inline-flex items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-sm font-semibold shadow-sm transition duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50 ${v} ${className}`} />;
+  return <button {...p} className={`inline-flex items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-sm font-semibold shadow-sm transition duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-500 focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50 ${v} ${className}`} />;
 };
 
 export const Table = ({ head, children }) => (
