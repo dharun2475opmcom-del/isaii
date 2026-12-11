@@ -229,7 +229,7 @@ export default function App() {
             <p className="mt-2 text-sm font-bold text-slate-900">Work smarter, together</p>
             <p className="mt-1 text-xs leading-relaxed text-slate-500">Let AI help balance your team's workload.</p>
             <button onClick={() => setPage(user.role === "employee" ? "my-skills" : "agent")} className="wb-promo-link mt-3 inline-flex items-center gap-1 text-xs font-bold">Explore WorkBalance <ChevronRight size={14}/></button>
-            <img src="/workbalance-hero.svg" alt="Friendly WorkBalance AI assistant" className="wb-promo-art"/>
+            <img src="/Agent-image1-pic.png" alt="Friendly WorkBalance AI assistant" className="wb-promo-art"/>
           </section>
 
           <nav className="mt-6 flex gap-1 overflow-x-auto pb-2 md:block md:space-y-1 md:overflow-visible">

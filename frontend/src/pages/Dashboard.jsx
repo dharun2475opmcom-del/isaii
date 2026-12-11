@@ -76,7 +76,7 @@ export default function Dashboard({ go, tick }) {
             <p className="mt-1.5 max-w-xl text-sm leading-relaxed text-slate-700">Smarter workforce decisions. Better team performance.</p>
             <div className="mt-5 flex flex-wrap items-center gap-3"><Btn onClick={() => go("agent")}><Sparkles size={15}/>View recommendations<ArrowRight size={15}/></Btn><button className="wb-demo-button" onClick={() => go("reports")}><Activity size={15}/>View workforce activity</button></div>
           </div>
-          <div className="wb-hero-illustration" aria-hidden="true"><img src="/workbalance-hero.svg" alt=""/></div>
+          <div className="wb-hero-illustration" aria-hidden="true"><img src="/Agent-image1-pic.png" alt=""/></div>
         </div>
       </section>
 
